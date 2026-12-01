@@ -3,6 +3,7 @@
 package cn.loveq.podcast.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -112,8 +114,9 @@ fun SearchPanel(
                     LinearProgressIndicator(
                         Modifier
                             .fillMaxWidth()
-                            .height(3.dp),
-                        color = AppColors.Red
+                            .height(4.dp),
+                        color = AppColors.Red,
+                        trackColor = AppColors.Surface3
                     )
                 }
                 if (query.isBlank()) {
@@ -160,7 +163,21 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onClose:
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            // A 方案 search-box：14dp 圆角、白底、1px 描边；聚焦时 primary 边框
+            shape = RoundedCornerShape(14.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = AppColors.Card,
+                unfocusedContainerColor = AppColors.Card,
+                focusedIndicatorColor = AppColors.Red,
+                unfocusedIndicatorColor = AppColors.Border,
+                cursorColor = AppColors.Red,
+                focusedLeadingIconColor = AppColors.Muted,
+                unfocusedLeadingIconColor = AppColors.Muted,
+                focusedPlaceholderColor = AppColors.Faint,
+                unfocusedPlaceholderColor = AppColors.Faint,
+                focusedTextColor = AppColors.Ink,
+                unfocusedTextColor = AppColors.Ink
+            ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })
         )
@@ -181,11 +198,12 @@ private fun HistoryContent(history: List<Progress>, onPlay: (Long) -> Unit) {
             else -> history
         }
     }
+    // A 方案 filter-chip：选中 primary-soft 底 + primary 字，未选中白底 + muted 字
     val chipColors = FilterChipDefaults.filterChipColors(
-        selectedContainerColor = AppColors.RedMist,
-        selectedLabelColor = AppColors.RedDeep,
+        selectedContainerColor = AppColors.RedWash,
+        selectedLabelColor = AppColors.Red,
         containerColor = AppColors.Card,
-        labelColor = AppColors.Body
+        labelColor = AppColors.Muted
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -220,7 +238,7 @@ private fun HistoryContent(history: List<Progress>, onPlay: (Long) -> Unit) {
                 onClick = { filter = 0 },
                 label = { Text("全部") },
                 colors = chipColors,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.heightIn(min = 44.dp)
             )
             FilterChip(
@@ -228,7 +246,7 @@ private fun HistoryContent(history: List<Progress>, onPlay: (Long) -> Unit) {
                 onClick = { filter = 1 },
                 label = { Text("在听") },
                 colors = chipColors,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.heightIn(min = 44.dp)
             )
             FilterChip(
@@ -236,7 +254,7 @@ private fun HistoryContent(history: List<Progress>, onPlay: (Long) -> Unit) {
                 onClick = { filter = 2 },
                 label = { Text("听完") },
                 colors = chipColors,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.heightIn(min = 44.dp)
             )
         }
@@ -385,11 +403,22 @@ private fun EmptyHint(text: String) {
             .padding(32.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
+        // A 方案 empty-state：borderStrong 描边 + 16dp 圆角 + muted 字
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(AppColors.Card)
+                .border(1.dp, AppColors.BorderStrong, RoundedCornerShape(16.dp))
+                .padding(48.dp, 32.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = AppColors.Muted,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }

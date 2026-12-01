@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -102,6 +105,7 @@ fun Sidebar(
     onSearch: () -> Unit,
     onCache: () -> Unit,
     cacheLabel: String?,
+    cacheFraction: Float = 0f,
     showUpdateDot: Boolean,
     topInset: WindowInsets,
     modifier: Modifier = Modifier
@@ -147,9 +151,14 @@ fun Sidebar(
             }
         }
 
+        // A 方案：分类区与工具区之间的分隔线
+        HorizontalDivider(
+            Modifier.padding(vertical = 10.dp),
+            thickness = 1.dp,
+            color = AppColors.Border
+        )
         Column(
-            Modifier.padding(top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             SideTool(Icons.Filled.Search, "搜索", onSearch)
             // 年份入口挪进了列表（点年份数字），侧栏不再常驻一个「年份」按钮
@@ -157,15 +166,50 @@ fun Sidebar(
             // 占用容量下面那行 cacheLabel 常驻，缓存信息并没有因此变难找
             SideTool(Icons.Filled.Settings, "设置", onCache, dot = showUpdateDot)
         }
-        Text(
-            cacheLabel ?: "缓存统计中…",
-            style = MaterialTheme.typography.labelSmall,
-            color = AppColors.Muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
+        // A 方案 cache-card：标题 + 数值 + 进度条
+        Column(
+            Modifier
                 .fillMaxWidth()
-                .padding(top = 10.dp)
-        )
+                .padding(top = 4.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(AppColors.Card)
+                .border(1.dp, AppColors.Border, RoundedCornerShape(14.dp))
+                .padding(12.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "收听缓存",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppColors.Muted,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    cacheLabel ?: "统计中…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppColors.Ink,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .padding(top = 9.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(AppColors.Surface3)
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(cacheFraction.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(AppColors.Red)
+                )
+            }
+        }
     }
 }
 
@@ -313,26 +357,33 @@ fun CategoryPills(
     ) {
         items(categories, key = { it.id }) { category ->
             val current = category.id == selected.id
+            // A 方案 category-chip：选中红底白字，未选中白底 + 1px 描边 + muted 字
             val background by animateColorAsState(
-                targetValue = if (current) AppColors.Red else MaterialTheme.colorScheme.surfaceVariant,
+                targetValue = if (current) AppColors.Red else AppColors.Card,
                 animationSpec = tween(220),
                 label = "pillBg"
             )
             val content by animateColorAsState(
-                targetValue = if (current) Color.White else AppColors.Body,
+                targetValue = if (current) Color.White else AppColors.Muted,
                 animationSpec = tween(220),
                 label = "pillContent"
+            )
+            val stroke by animateColorAsState(
+                targetValue = if (current) AppColors.Red else AppColors.Border,
+                animationSpec = tween(220),
+                label = "pillStroke"
             )
             Text(
                 category.name,
                 maxLines = 1,
                 style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = if (current) FontWeight.Bold else FontWeight.Normal
+                    fontWeight = if (current) FontWeight.Bold else FontWeight.Medium
                 ),
                 color = content,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(13.dp))
+                    .clip(RoundedCornerShape(999.dp))
                     .background(background)
+                    .border(1.dp, stroke, RoundedCornerShape(999.dp))
                     .clickable { onSelect(category) }
                     // 胶囊视觉 44dp：车机触控热区下限
                     .padding(horizontal = 16.dp, vertical = 12.dp)

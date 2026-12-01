@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -41,7 +43,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,12 +59,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cn.loveq.podcast.data.Category
 import cn.loveq.podcast.data.DownloadManager
 import cn.loveq.podcast.data.ThemeMode
@@ -366,98 +379,85 @@ internal fun SettingsDialog(
                     }
                     Spacer(Modifier.height(22.dp))
 
-                    // ---- 显示 ----
-                    Text(
-                        "显示",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = AppColors.Muted
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text("外观", style = MaterialTheme.typography.titleMedium, color = AppColors.Ink)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "跟随手机/车机的日夜模式，或固定不变。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.Muted
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeModeChip(
-                            label = "跟随系统",
-                            selected = themeMode == ThemeMode.SYSTEM,
-                            onClick = { onThemeModeChange(ThemeMode.SYSTEM) }
+                    // ---- 外观与显示 ----
+                    SettingsGroup("外观与显示") {
+                        SettingRow(
+                            icon = Icons.Filled.BrightnessAuto,
+                            title = "主题",
+                            subtitle = "跟随系统、固定浅色或深色。"
+                        ) {
+                            val label = when (themeMode) {
+                                ThemeMode.SYSTEM -> "跟随系统"
+                                ThemeMode.LIGHT -> "浅色"
+                                ThemeMode.DARK -> "深色"
+                            }
+                            TextButton(onClick = {
+                                val next = when (themeMode) {
+                                    ThemeMode.SYSTEM -> ThemeMode.LIGHT
+                                    ThemeMode.LIGHT -> ThemeMode.DARK
+                                    ThemeMode.DARK -> ThemeMode.SYSTEM
+                                }
+                                onThemeModeChange(next)
+                            }) {
+                                Text("$label ›", color = AppColors.Red, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        SwitchRow(
+                            title = "隐藏顶部状态栏",
+                            subtitle = "车机建议开启，手机建议关闭。",
+                            checked = immersive,
+                            onChange = onImmersiveChange,
+                            icon = Icons.Filled.VisibilityOff
                         )
-                        ThemeModeChip(
-                            label = "浅色",
-                            selected = themeMode == ThemeMode.LIGHT,
-                            onClick = { onThemeModeChange(ThemeMode.LIGHT) }
-                        )
-                        ThemeModeChip(
-                            label = "深色",
-                            selected = themeMode == ThemeMode.DARK,
-                            onClick = { onThemeModeChange(ThemeMode.DARK) }
+                        SwitchRow(
+                            title = "区分《哇！小事情》",
+                            subtitle = "开启后新增独立栏目，并从粤语节目列表隐藏。",
+                            checked = separateWow,
+                            onChange = onSeparateWowChange,
+                            icon = Icons.Filled.Language
                         )
                     }
-                    Spacer(Modifier.height(18.dp))
-                    SwitchRow(
-                        title = "隐藏顶部状态栏",
-                        subtitle = "车机建议开启，手机建议关闭。",
-                        checked = immersive,
-                        onChange = onImmersiveChange
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    SwitchRow(
-                        title = "区分《哇！小事情》",
-                        subtitle = "开启后新增独立栏目，并从粤语节目列表隐藏。",
-                        checked = separateWow,
-                        onChange = onSeparateWowChange
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    SwitchRow(
-                        title = "启动时自动检查新集",
-                        subtitle = "打开应用时检查当前栏目，有新集自动插入，不回到顶部。",
-                        checked = checkNewOnLaunch,
-                        onChange = onCheckNewOnLaunchChange
-                    )
-
-                    Spacer(Modifier.height(22.dp))
 
                     // ---- 播放 ----
-                    Text(
-                        "播放",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = AppColors.Muted
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    SwitchRow(
-                        title = "启动自动续播",
-                        subtitle = "打开应用自动接着上次那期播放。",
-                        checked = autoResume,
-                        onChange = onAutoResumeChange
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Text("跳过空白时长", style = MaterialTheme.typography.titleMedium, color = AppColors.Ink)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "每期自动跳过片头/片尾各 N 分钟，短的节目不跳；开关在播放设置面板。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.Muted
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    // 四个按钮等宽分布：包裹内容的写法在窄弹窗里放不下时，
-                    // 最后一个会被压缩换行（实测「5 分钟」变形成两行）
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (SkipBlankDefaults.MIN_MINUTES..SkipBlankDefaults.MAX_MINUTES).forEach { minutes ->
-                            ThemeModeChip(
-                                label = "$minutes 分钟",
-                                selected = skipBlankMinutes == minutes,
-                                onClick = { onSkipBlankMinutes(minutes) },
-                                modifier = Modifier.weight(1f)
+                    SettingsGroup("播放") {
+                        SwitchRow(
+                            title = "启动自动续播",
+                            subtitle = "打开应用自动接着上次那期播放。",
+                            checked = autoResume,
+                            onChange = onAutoResumeChange,
+                            icon = Icons.Filled.PlayArrow
+                        )
+                        SwitchRow(
+                            title = "启动时自动检查新集",
+                            subtitle = "打开应用时检查当前栏目，有新集自动插入。",
+                            checked = checkNewOnLaunch,
+                            onChange = onCheckNewOnLaunchChange,
+                            icon = Icons.Filled.Download
+                        )
+                        // 跳过时长：原型无此项，但项目功能需要（开关在播放面板）
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text("跳过空白时长", style = MaterialTheme.typography.titleSmall, color = AppColors.Ink)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "每期跳过片头/片尾各 N 分钟；开关在播放设置面板。",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AppColors.Muted
                             )
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                (SkipBlankDefaults.MIN_MINUTES..SkipBlankDefaults.MAX_MINUTES).forEach { minutes ->
+                                    ThemeModeChip(
+                                        label = "$minutes 分钟",
+                                        selected = skipBlankMinutes == minutes,
+                                        onClick = { onSkipBlankMinutes(minutes) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(8.dp))
 
                     // ---- 二级入口 ----
                     Text(
@@ -618,6 +618,8 @@ internal fun SettingsDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // 清理是本页唯一的破坏性操作，不能放在对话框右下角那个
                         // 「主按钮」位置：拨完开关顺手点右下角就会把缓存清空
+                        // A 方案 danger-button：primary-soft 底 + primary-border 描边 + 10dp 圆角
+                        val canClear = !clearing && (cacheBytes ?: 0L) > 0
                         TextButton(
                             onClick = {
                                 clearing = true
@@ -629,11 +631,22 @@ internal fun SettingsDialog(
                                     onCleared()
                                 }
                             },
-                            enabled = !clearing && (cacheBytes ?: 0L) > 0
+                            enabled = canClear,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.textButtonColors(
+                                containerColor = AppColors.RedWash,
+                                contentColor = AppColors.Red,
+                                disabledContainerColor = AppColors.RedWash,
+                                disabledContentColor = AppColors.Faint
+                            ),
+                            modifier = Modifier.border(
+                                1.dp,
+                                AppColors.RedEdge,
+                                RoundedCornerShape(10.dp)
+                            )
                         ) {
                             Text(
                                 if (clearing) "清理中…" else "清理收听缓存",
-                                color = if (clearing || (cacheBytes ?: 0L) <= 0L) AppColors.Faint else AppColors.Red,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -648,10 +661,21 @@ internal fun SettingsDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.Muted
                     )
-                    TextButton(onClick = onClearEpisodeCache) {
+                    TextButton(
+                        onClick = onClearEpisodeCache,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.textButtonColors(
+                            containerColor = AppColors.RedWash,
+                            contentColor = AppColors.Red
+                        ),
+                        modifier = Modifier.border(
+                            1.dp,
+                            AppColors.RedEdge,
+                            RoundedCornerShape(10.dp)
+                        )
+                    ) {
                         Text(
                             "清理节目列表缓存",
-                            color = AppColors.Red,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -786,24 +810,114 @@ private fun ThemeModeChip(
     )
 }
 
+/**
+ * A 方案 settings-group：每组一个卡片（白底 + 1px 描边 + 圆角 + 阴影），
+ * 组内行间 1px 分隔线，组标题在卡片内顶部。
+ */
+@Composable
+private fun SettingsGroup(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 18.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(AppColors.Card)
+            .border(1.dp, AppColors.Border, RoundedCornerShape(16.dp))
+    ) {
+        Text(
+            title.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = AppColors.Muted,
+            letterSpacing = 1.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp)
+        )
+        content()
+    }
+}
+
+/** A 方案 setting-row：左侧方形图标 + 标题 + 描述，右侧控件 */
+@Composable
+private fun SettingRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .border(1.dp, AppColors.Border, RoundedCornerShape(0.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(AppColors.Surface3),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = AppColors.Muted, modifier = Modifier.size(17.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = AppColors.Ink)
+            Spacer(Modifier.height(3.dp))
+            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = AppColors.Muted)
+        }
+        Spacer(Modifier.width(12.dp))
+        trailing()
+    }
+}
+
 /** 设置页的开关行：左边标题 + 说明，右边开关 */
 @Composable
 private fun SwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onChange: (Boolean) -> Unit
+    onChange: (Boolean) -> Unit,
+    icon: ImageVector? = null
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink)
-            Spacer(Modifier.height(4.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+    if (icon != null) {
+        SettingRow(icon = icon, title = title, subtitle = subtitle) {
+            Switch(
+                checked = checked,
+                onCheckedChange = onChange,
+                colors = androidx.compose.material3.SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AppColors.Red,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = AppColors.BorderStrong
+                )
+            )
         }
-        Spacer(Modifier.width(14.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+    } else {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink)
+                Spacer(Modifier.height(4.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+            }
+            Spacer(Modifier.width(14.dp))
+            // A 方案 switch：选中 primary，未选中 borderStrong
+            Switch(
+                checked = checked,
+                onCheckedChange = onChange,
+                colors = androidx.compose.material3.SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AppColors.Red,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = AppColors.BorderStrong
+                )
+            )
+        }
     }
 }

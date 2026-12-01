@@ -18,10 +18,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 设计稿色板：暖灰画布 + 品牌红 + 深色播放面板。
+ * 设计稿色板：zinc 冷灰 + 品牌红 + 固定深色播放面板（2026-12-01 A 方案定稿）。
  *
- * 浅色/深色各一份，由 [LoveqTheme] 按系统设置提供；界面一律通过 [AppColors] 取色，
- * 不要在组件里写死颜色，否则切到深色会留下一块亮色。
+ * 与 design/heroui-prototype.html 的 :root / body[data-theme="dark"] / --player 三组 token 一一对应：
+ * 浅色用 zinc-100/50/900，深色用 zinc-950/900/800，播放面板不随主题切换。
+ * 界面一律通过 [AppColors] 取色，不要在组件里写死颜色，否则切到深色会留下一块亮色。
  */
 @Immutable
 data class LoveqPalette(
@@ -32,6 +33,9 @@ data class LoveqPalette(
     val body: Color,
     val muted: Color,
     val faint: Color,
+    val border: Color,
+    val borderStrong: Color,
+    val surface3: Color,
     val red: Color,
     val redDeep: Color,
     val redMist: Color,
@@ -49,27 +53,30 @@ data class LoveqPalette(
 )
 
 private val LightPalette = LoveqPalette(
-    canvas = Color(0xFFF6F3F7),
-    sidebar = Color(0xFFEAE4EC),
+    canvas = Color(0xFFF4F5F7),
+    sidebar = Color(0xFFF8F9FB),
     card = Color(0xFFFFFFFF),
-    ink = Color(0xFF241E28),
-    body = Color(0xFF4A4350),
-    muted = Color(0xFF6A6174),
-    faint = Color(0xFF9A95A0),
+    ink = Color(0xFF18181B),
+    body = Color(0xFF3F3F46),
+    muted = Color(0xFF71717A),
+    faint = Color(0xFFA1A1AA),
+    border = Color(0xFFE4E4E7),
+    borderStrong = Color(0xFFD4D4D8),
+    surface3 = Color(0xFFEEF0F4),
     red = Color(0xFFE50012),
     redDeep = Color(0xFFB70D14),
-    redMist = Color(0xFFF3D9D7),
+    redMist = Color(0xFFFDECEA),
     redWash = Color(0xFFFDECEA),
-    redEdge = Color(0xFFE5A6A1),
-    rail = Color(0xFFEAE3EC),
-    player = Color(0xFF241E28),
-    playerRaised = Color(0xFF322C38),
-    playerControl = Color(0xFF3A3440),
-    playerTrack = Color(0xFF46404C),
+    redEdge = Color(0xFFF0B6B2),
+    rail = Color(0xFFE4E4E7),
+    player = Color(0xFF18181B),
+    playerRaised = Color(0xFF27272A),
+    playerControl = Color(0xFF3F3F46),
+    playerTrack = Color(0xFF52525B),
     playerTitle = Color(0xFFFFFFFF),
-    playerSub = Color(0xFFB7AEC0),
-    playerMeta = Color(0xFF9D94A8),
-    playerOption = Color(0xFFCFC7D8)
+    playerSub = Color(0xFFA1A1AA),
+    playerMeta = Color(0xFF71717A),
+    playerOption = Color(0xFFD4D4D8)
 )
 
 /**
@@ -77,27 +84,30 @@ private val LightPalette = LoveqPalette(
  * 品牌红略微提亮以保证深色底上的可读性，红底上的白字对比度仍然够用。
  */
 private val DarkPalette = LoveqPalette(
-    canvas = Color(0xFF131114),
-    sidebar = Color(0xFF1B181D),
-    card = Color(0xFF211D23),
-    ink = Color(0xFFF1ECF2),
-    body = Color(0xFFD6CCDA),
-    muted = Color(0xFFA79CAD),
-    faint = Color(0xFF7C7282),
-    red = Color(0xFFEE1C2A),
-    redDeep = Color(0xFFFF9098),
-    redMist = Color(0xFF3A191D),
-    redWash = Color(0xFF2B1417),
-    redEdge = Color(0xFF8A3038),
-    rail = Color(0xFF38323B),
-    player = Color(0xFF241E28),
-    playerRaised = Color(0xFF322C38),
-    playerControl = Color(0xFF3A3440),
-    playerTrack = Color(0xFF46404C),
+    canvas = Color(0xFF09090B),
+    sidebar = Color(0xFF27272A),
+    card = Color(0xFF18181B),
+    ink = Color(0xFFFAFAFA),
+    body = Color(0xFFD4D4D8),
+    muted = Color(0xFFA1A1AA),
+    faint = Color(0xFF71717A),
+    border = Color(0xFF27272A),
+    borderStrong = Color(0xFF52525B),
+    surface3 = Color(0xFF3F3F46),
+    red = Color(0xFFFF2335),
+    redDeep = Color(0xFFFF5563),
+    redMist = Color(0xFF34171B),
+    redWash = Color(0xFF34171B),
+    redEdge = Color(0xFF7F2B33),
+    rail = Color(0xFF3F3F46),
+    player = Color(0xFF18181B),
+    playerRaised = Color(0xFF27272A),
+    playerControl = Color(0xFF3F3F46),
+    playerTrack = Color(0xFF52525B),
     playerTitle = Color(0xFFFFFFFF),
-    playerSub = Color(0xFFB7AEC0),
-    playerMeta = Color(0xFF9D94A8),
-    playerOption = Color(0xFFCFC7D8)
+    playerSub = Color(0xFFA1A1AA),
+    playerMeta = Color(0xFF71717A),
+    playerOption = Color(0xFFD4D4D8)
 )
 
 private val LocalLoveqPalette = staticCompositionLocalOf { LightPalette }
@@ -138,6 +148,21 @@ object AppColors {
         @Composable
         @ReadOnlyComposable
         get() = LocalLoveqPalette.current.faint
+
+    val Border: Color
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLoveqPalette.current.border
+
+    val BorderStrong: Color
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLoveqPalette.current.borderStrong
+
+    val Surface3: Color
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLoveqPalette.current.surface3
 
     val Red: Color
         @Composable

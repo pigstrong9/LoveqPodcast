@@ -322,8 +322,11 @@ fun AppScreen(
                             onSearch = { searchOpen = true },
                             onCache = { settingsOpen = true },
                             cacheLabel = cacheBytes?.let {
-                                "缓存 ${formatSize(it)} · 上限 ${formatSize(MediaCache.capBytes)}"
+                                "${formatSize(it)} / ${formatSize(MediaCache.capBytes)}"
                             },
+                            cacheFraction = cacheBytes?.let {
+                                it.toFloat() / MediaCache.capBytes.toFloat()
+                            } ?: 0f,
                             showUpdateDot = showUpdateDot,
                             topInset = topInset,
                             modifier = Modifier.width(sidebarWidth)

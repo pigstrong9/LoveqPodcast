@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -756,6 +757,23 @@ private fun CoverArt(modifier: Modifier) {
                     )
                 )
         )
+        // A 方案 cover-badge：封面左下角胶囊角标
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 12.dp, bottom = 12.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.Black.copy(alpha = 0.62f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 5.dp)
+        ) {
+            Text(
+                "一些事一些情",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 
@@ -809,7 +827,7 @@ private fun Controls(
         Spacer(Modifier.width(26.dp))
         Box(
             Modifier
-                .size(82.dp)
+                .size(76.dp)
                 .clip(CircleShape)
                 .background(Color.White)
                 .clickable(onClick = onToggle),

@@ -167,7 +167,9 @@ internal fun UpdateSection(
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(
                     progress = { status.progress },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                    color = AppColors.Red,
+                    trackColor = AppColors.Surface3
                 )
             }
 

@@ -295,7 +295,7 @@ private fun SheetGrabber(onDismiss: () -> Unit) {
             Modifier
                 .width(36.dp)
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(999.dp))
                 .background(AppColors.PlayerTrack)
         )
     }
@@ -449,7 +449,7 @@ private fun MiniSlider(value: Float, onValueChange: (Float) -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(999.dp))
                 .background(AppColors.PlayerTrack)
         ) {
             Box(
@@ -669,19 +669,20 @@ private fun PillSwitch(checked: Boolean) {
         animationSpec = tween(160),
         label = "switchThumb"
     )
+    // A 方案 switch：42×24 轨道、18dp thumb、全圆角
     Box(
         Modifier
-            .width(34.dp)
-            .height(20.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .width(42.dp)
+            .height(24.dp)
+            .clip(RoundedCornerShape(999.dp))
             .background(track)
-            .padding(2.dp),
+            .padding(3.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(
             Modifier
-                .offset(x = (34.dp - 20.dp) * offset)
-                .size(16.dp)
+                .offset(x = (42.dp - 24.dp) * offset)
+                .size(18.dp)
                 .clip(CircleShape)
                 .background(Color.White)
         )

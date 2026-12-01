@@ -24,6 +24,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -75,6 +76,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -84,10 +87,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.loveq.podcast.R
 import cn.loveq.podcast.data.Episode
 import cn.loveq.podcast.data.Progress
 import cn.loveq.podcast.data.canResume
@@ -99,7 +104,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val CardShape = RoundedCornerShape(16.dp)
+private val CardShape = RoundedCornerShape(15.dp)
 
 /** 左右滑动切分类：拖到面板宽度的这个比例即判定切换 */
 private const val SWIPE_FRACTION = 0.22f
@@ -151,7 +156,7 @@ data class SelectionArgs(
     val onExitSelect: () -> Unit = {},
     val onOfflineSelected: () -> Unit = {}
 )
-private val ContinueShape = RoundedCornerShape(18.dp)
+private val ContinueShape = RoundedCornerShape(20.dp)
 private val YearShape = RoundedCornerShape(9.dp)
 
 /**
@@ -480,6 +485,44 @@ fun EpisodeListPane(
                 TextButton(onClick = onExitSelect) { Text("取消", color = AppColors.Muted) }
             }
         } else {
+            // A 方案主标题区：品牌 logo + 分类大标题 + 期数副标题（车机宽屏专属）
+            if (!compact) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 28.dp, end = 28.dp, top = 22.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppLogo(42.dp, 13.dp)
+                    Spacer(Modifier.width(11.dp))
+                    Column {
+                        Text(
+                            "一些事一些情",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AppColors.Ink,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "FM97.4 · 2003 至今",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AppColors.Muted
+                        )
+                    }
+                }
+                Text(
+                    state.category.name,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = AppColors.Ink,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 6.dp)
+                )
+                Text(
+                    if (archiveCount > 0) "$archiveCount 期 · 新到旧" else "新到旧",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AppColors.Muted,
+                    modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 5.dp, bottom = 8.dp)
+                )
+            }
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -506,17 +549,27 @@ fun EpisodeListPane(
                     headerAlpha.snapTo(0.35f)
                     headerAlpha.animateTo(1f, tween(260))
                 }
-                Text(
-                    headerLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AppColors.Muted,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .alpha(headerAlpha.value)
-                )
+                // 宽屏大标题区已显示期数，这里只留年份归档说明，避免期数重复
+                if (!compact) {
+                    Text(
+                        "按日期归档",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AppColors.Muted,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    Text(
+                        headerLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AppColors.Muted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .alpha(headerAlpha.value)
+                    )
+                }
                 AnimatedVisibility(
                     visible = showBackToTop,
                     enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.9f),
@@ -535,9 +588,9 @@ fun EpisodeListPane(
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp),
+                    .height(4.dp),
                 color = AppColors.Red,
-                trackColor = AppColors.RedMist
+                trackColor = AppColors.Surface3
             )
         }
 
@@ -612,6 +665,7 @@ fun EpisodeListPane(
                             val current = playingMediaId == episode.id.toString()
                             EpisodeRow(
                                 episode = episode,
+                                index = index + 1,
                                 progress = progressMap[episode.id],
                                 current = current,
                                 isPlaying = isPlaying,
@@ -757,12 +811,14 @@ private fun ContinueCard(
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        EqBars(
-            barCount = 5,
-            height = if (compact) 22.dp else 26.dp,
-            barWidth = 4.dp,
-            color = Color.White,
-            animate = isPlaying
+        // A 方案：继续收听卡左侧为封面方图（原型 hosts_cover）
+        Image(
+            painter = painterResource(R.drawable.hosts_cover),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(if (compact) 48.dp else 58.dp)
+                .clip(RoundedCornerShape(if (compact) 12.dp else 14.dp))
         )
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -843,6 +899,7 @@ private fun YearPill(year: Int, onPickDate: (Int) -> Unit) {
 @Composable
 private fun EpisodeRow(
     episode: Episode,
+    index: Int = 0,
     progress: Progress?,
     current: Boolean,
     isPlaying: Boolean,
@@ -864,8 +921,9 @@ private fun EpisodeRow(
         animationSpec = tween(240),
         label = "rowContainer"
     )
+    // A 方案 episode-card：选中 1px primary 边框，未选中 1px border 描边
     val edge by animateColorAsState(
-        targetValue = if (current || selected) AppColors.RedEdge else Color.Transparent,
+        targetValue = if (current || selected) AppColors.Red else AppColors.Border,
         animationSpec = tween(240),
         label = "rowEdge"
     )
@@ -886,7 +944,7 @@ private fun EpisodeRow(
             .padding(vertical = 4.dp)
             .clip(CardShape)
             .background(container)
-            .border(2.dp, edge, CardShape)
+            .border(1.dp, edge, CardShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(
                 horizontal = if (compact) 14.dp else 16.dp,
@@ -918,6 +976,17 @@ private fun EpisodeRow(
                 }
             }
             Spacer(Modifier.width(12.dp))
+        }
+        // A 方案 episode-index：车机显示两位序号
+        if (!compact && !selecting && index > 0) {
+            Text(
+                index.toString().padStart(2, '0'),
+                style = MaterialTheme.typography.labelMedium,
+                color = AppColors.Faint,
+                modifier = Modifier.width(30.dp),
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.width(8.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
@@ -983,14 +1052,32 @@ private fun EpisodeRow(
         }
         when {
             current -> {
+                // A 方案：当前播放行用红色圆角播放按钮（原型 episode-card 选中态）
                 Spacer(Modifier.width(14.dp))
-                EqBars(
-                    barCount = 3,
-                    height = 18.dp,
-                    barWidth = 3.dp,
-                    color = AppColors.Red,
-                    animate = isPlaying
-                )
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(AppColors.Red),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isPlaying) {
+                        EqBars(
+                            barCount = 3,
+                            height = 16.dp,
+                            barWidth = 3.dp,
+                            color = Color.White,
+                            animate = true
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = "播放",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             done -> {
@@ -1017,14 +1104,48 @@ private fun EpisodeRow(
                     Modifier
                         .width(if (compact) 90.dp else 130.dp)
                         .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(AppColors.Rail)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(AppColors.Surface3)
                 ) {
                     Box(
                         Modifier
                             .fillMaxWidth(railFraction)
                             .fillMaxHeight()
                             .background(AppColors.Red)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(AppColors.Surface3),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "播放",
+                        tint = AppColors.Muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            else -> {
+                // A 方案 episode-action：普通卡片右侧圆形播放按钮
+                Spacer(Modifier.width(14.dp))
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(AppColors.Surface3),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "播放",
+                        tint = AppColors.Muted,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -1116,8 +1237,8 @@ private fun ProgressBar(fraction: Float, track: Color, fill: Color) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(5.dp)
-            .clip(RoundedCornerShape(3.dp))
+            .height(4.dp)
+            .clip(RoundedCornerShape(999.dp))
             .background(track)
     ) {
         Box(

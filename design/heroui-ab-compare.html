@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LoveqPodcast · HeroUI 配色 A/B 对比</title>
+  <style>
+    :root {
+      --bar-bg: #ffffff;
+      --bar-border: #e4e4e7;
+      --bar-text: #18181b;
+      --bar-muted: #71717a;
+      --accent: #e50012;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #d9dbe0;
+      color: var(--bar-text);
+      font-family: Inter, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+    }
+    .compare-bar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      min-height: 64px;
+      padding: 10px 20px;
+      background: var(--bar-bg);
+      border-bottom: 1px solid var(--bar-border);
+      box-shadow: 0 2px 12px rgba(15, 23, 42, .06);
+    }
+    .compare-title { font-size: 14px; font-weight: 750; letter-spacing: -.2px; }
+    .compare-title span { margin-left: 8px; color: var(--bar-muted); font-size: 11px; font-weight: 500; }
+    .view-switch { display: inline-flex; gap: 3px; margin-left: auto; padding: 4px; border: 1px solid var(--bar-border); border-radius: 11px; background: #f4f5f7; }
+    .view-switch button {
+      min-height: 32px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--bar-muted);
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .view-switch button[aria-pressed="true"] { background: #fff; color: var(--bar-text); box-shadow: 0 1px 3px rgba(15,23,42,.12); }
+    .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; }
+    .panes[data-view="a"], .panes[data-view="b"] { grid-template-columns: 1fr; }
+    .panes[data-view="a"] .pane-b, .panes[data-view="b"] .pane-a { display: none; }
+    .pane { display: flex; flex-direction: column; min-width: 0; }
+    .pane-head {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 14px;
+      border: 1px solid var(--bar-border);
+      border-bottom: 0;
+      border-radius: 12px 12px 0 0;
+      background: var(--bar-bg);
+    }
+    .pane-tag { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: #18181b; color: #fff; font-size: 12px; font-weight: 800; }
+    .pane-b .pane-tag { background: var(--accent); }
+    .pane-name { font-size: 13px; font-weight: 720; }
+    .pane-name em { margin-left: 6px; color: var(--bar-muted); font-size: 11px; font-style: normal; font-weight: 500; }
+    .swatches { display: flex; align-items: center; gap: 5px; margin-left: auto; }
+    .swatch { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border: 1px solid var(--bar-border); border-radius: 7px; color: var(--bar-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+    .swatch i { width: 12px; height: 12px; border: 1px solid rgba(0,0,0,.1); border-radius: 3px; }
+    .pane iframe { width: 100%; height: 880px; border: 1px solid var(--bar-border); border-radius: 0 0 12px 12px; background: #fff; }
+    .note { margin: 0 16px 20px; color: #55585f; font-size: 11px; line-height: 1.7; }
+    .note strong { color: #26272b; }
+  </style>
+</head>
+<body>
+  <div class="compare-bar">
+    <div class="compare-title">HeroUI 配色 A/B 对比 <span>同一原型，仅覆盖配色变量</span></div>
+    <div class="view-switch" role="group" aria-label="对比视图">
+      <button type="button" data-set-view="ab" aria-pressed="true">并排</button>
+      <button type="button" data-set-view="a" aria-pressed="false">仅 A</button>
+      <button type="button" data-set-view="b" aria-pressed="false">仅 B</button>
+    </div>
+  </div>
+
+  <div class="panes" id="panes" data-view="ab">
+    <div class="pane pane-a">
+      <div class="pane-head">
+        <span class="pane-tag">A</span>
+        <span class="pane-name">zinc 冷灰调性 <em>已定稿</em></span>
+        <span class="swatches">
+          <span class="swatch"><i style="background:#f4f5f7"></i>#f4f5f7</span>
+          <span class="swatch"><i style="background:#f8f9fb"></i>#f8f9fb</span>
+          <span class="swatch"><i style="background:#18181b"></i>#18181b</span>
+        </span>
+      </div>
+      <iframe id="frame-a" src="heroui-prototype.html" title="方案 A：原型现状"></iframe>
+    </div>
+    <div class="pane pane-b">
+      <div class="pane-head">
+        <span class="pane-tag">B</span>
+        <span class="pane-name">现有 App token <em>交接记录取值</em></span>
+        <span class="swatches">
+          <span class="swatch"><i style="background:#F6F3F7"></i>#F6F3F7</span>
+          <span class="swatch"><i style="background:#EAE4EC"></i>#EAE4EC</span>
+          <span class="swatch"><i style="background:#241E28"></i>#241E28</span>
+        </span>
+      </div>
+      <iframe id="frame-b" src="heroui-prototype.html" title="方案 B：现有 App token"></iframe>
+    </div>
+  </div>
+
+  <p class="note">
+    <strong>说明：</strong>已定稿 A 方案（zinc 冷灰）。B 方案仅覆盖浅色主题的三个变量（<code>--bg</code> / <code>--surface-2</code> / <code>--text</code>）以作对照；品牌红 <code>#e50012</code> 两侧一致。A 侧深色主题与播放面板已统一为 zinc 冷灰（无紫调），B 侧继承同一原型文件，故切换深色后 A/B 观感相同。两侧均可在各自 iframe 内独立操作设备切换、页面 Tab 与播放交互。
+  </p>
+
+  <script>
+    var frameB = document.getElementById("frame-b");
+    function applyBOverrides() {
+      var doc = frameB.contentDocument;
+      if (!doc || !doc.head || !doc.body) return false;
+      if (doc.querySelector("style[data-ab-overrides]")) return true;
+      var style = doc.createElement("style");
+      style.setAttribute("data-ab-overrides", "");
+      style.textContent = ":root{--bg:#F6F3F7;--surface-2:#EAE4EC;--text:#241E28}";
+      doc.head.appendChild(style);
+      return true;
+    }
+    frameB.addEventListener("load", applyBOverrides);
+    if (frameB.contentDocument && frameB.contentDocument.readyState !== "loading") {
+      applyBOverrides();
+    }
+
+    var panes = document.getElementById("panes");
+    var buttons = document.querySelectorAll("[data-set-view]");
+    buttons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        var view = button.getAttribute("data-set-view");
+        panes.setAttribute("data-view", view);
+        buttons.forEach(function (item) {
+          item.setAttribute("aria-pressed", String(item === button));
+        });
+      });
+    });
+  </script>
+</body>
+</html>
