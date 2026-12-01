@@ -1099,6 +1099,7 @@ private fun EpisodeRow(
             }
 
             showRail -> {
+                // 有进度的卡只显示进度条，播放按钮只在 current 态出现
                 Spacer(Modifier.width(14.dp))
                 Box(
                     Modifier
@@ -1114,41 +1115,10 @@ private fun EpisodeRow(
                             .background(AppColors.Red)
                     )
                 }
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.Surface3),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = "播放",
-                        tint = AppColors.Muted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
 
-            else -> {
-                // A 方案 episode-action：普通卡片右侧圆形播放按钮
-                Spacer(Modifier.width(14.dp))
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.Surface3),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = "播放",
-                        tint = AppColors.Muted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+            // 普通卡（未播放 / 已听完）右侧不显示播放按钮，保持列表干净
+            else -> Unit
         }
     }
 }

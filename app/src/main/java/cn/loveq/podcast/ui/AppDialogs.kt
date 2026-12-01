@@ -892,7 +892,10 @@ private fun SwitchRow(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = AppColors.Red,
                     uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = AppColors.BorderStrong
+                    uncheckedTrackColor = AppColors.BorderStrong,
+                    // 默认 outline 在关闭态是一圈粗灰描边，去掉后用纯色胶囊
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedBorderColor = Color.Transparent
                 )
             )
         }
@@ -915,7 +918,10 @@ private fun SwitchRow(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = AppColors.Red,
                     uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = AppColors.BorderStrong
+                    uncheckedTrackColor = AppColors.BorderStrong,
+                    // 默认 outline 在关闭态是一圈粗灰描边，去掉后用纯色胶囊
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedBorderColor = Color.Transparent
                 )
             )
         }

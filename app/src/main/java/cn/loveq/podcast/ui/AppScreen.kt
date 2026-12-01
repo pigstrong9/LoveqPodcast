@@ -13,7 +13,9 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -585,7 +587,13 @@ fun AppScreen(
         )
     }
 
-    if (settingsOpen) {
+    // A 方案：设置页从右侧滑入 + 淡入，关闭时反向退出，消除生硬跳变。
+    // 用 AnimatedVisibility 常驻而非 if：退出动画播放期间 SettingsDialog 仍在组合中。
+    AnimatedVisibility(
+        visible = settingsOpen,
+        enter = slideInHorizontally(tween(260)) { it / 8 } + fadeIn(tween(200)),
+        exit = slideOutHorizontally(tween(220)) { it / 8 } + fadeOut(tween(180))
+    ) {
         SettingsDialog(
             account = account,
             onLogin = { settingsLoginOpen = true },
