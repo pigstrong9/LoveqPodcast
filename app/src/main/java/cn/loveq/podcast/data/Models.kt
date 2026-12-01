@@ -7,6 +7,7 @@ data class Category(
 ) {
     companion object {
         const val CANTONESE_ID = 1
+        const val WOW_ID = -1
 
         val ALL = listOf(
             Category(1, "粤语节目"),
@@ -24,7 +25,22 @@ data class Category(
          * 要判断「当前那期属不属于所选分类」，选全部会让这条判断永远成立，故排除。
          */
         val DOWNLOADABLE: List<Category> = ALL.filter { it.id != 0 }
+
+        val WOW = Category(WOW_ID, "哇！小事情")
+
+        fun visible(separateWow: Boolean): List<Category> =
+            if (separateWow) listOf(ALL.first()) + WOW + ALL.drop(1) else ALL
     }
+}
+
+private const val WOW_TITLE = "《哇！小事情》"
+
+fun Episode.isWow(): Boolean = title.trimStart().startsWith(WOW_TITLE)
+
+fun List<Episode>.filterForCategory(categoryId: Int, separateWow: Boolean): List<Episode> = when {
+    categoryId == Category.WOW_ID -> filter { it.isWow() }
+    categoryId == Category.CANTONESE_ID && separateWow -> filterNot { it.isWow() }
+    else -> this
 }
 
 data class Episode(

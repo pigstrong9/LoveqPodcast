@@ -224,6 +224,8 @@ internal fun SettingsDialog(
     /** 自动下载针对的分类 id */
     autoDownloadCategoryId: Int,
     onAutoDownloadCategoryChange: (Int) -> Unit,
+    separateWow: Boolean,
+    onSeparateWowChange: (Boolean) -> Unit,
     /** 跳过空白的片头/片尾时长（2–5 分钟）；开关本身在播放设置面板里 */
     skipBlankMinutes: Int,
     onSkipBlankMinutes: (Int) -> Unit,
@@ -400,6 +402,13 @@ internal fun SettingsDialog(
                         subtitle = "车机建议开启，手机建议关闭。",
                         checked = immersive,
                         onChange = onImmersiveChange
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    SwitchRow(
+                        title = "区分《哇！小事情》",
+                        subtitle = "开启后新增独立栏目，并从粤语节目列表隐藏。",
+                        checked = separateWow,
+                        onChange = onSeparateWowChange
                     )
 
                     Spacer(Modifier.height(22.dp))

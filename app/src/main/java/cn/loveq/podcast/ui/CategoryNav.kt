@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -65,6 +66,7 @@ private val NavShape = RoundedCornerShape(14.dp)
 /** 分类图标，与导航项一一对应 */
 internal fun categoryIcon(category: Category): ImageVector = when (category.id) {
     Category.CANTONESE_ID -> Icons.AutoMirrored.Filled.Chat
+    Category.WOW_ID -> Icons.Filled.Lightbulb
     5 -> Icons.Filled.DirectionsCar
     4 -> Icons.Filled.Coffee
     35 -> Icons.AutoMirrored.Filled.MenuBook
@@ -95,6 +97,7 @@ private fun BrandTitle(subtitle: String, modifier: Modifier = Modifier) {
 @Composable
 fun Sidebar(
     selected: Category,
+    categories: List<Category>,
     onSelect: (Category) -> Unit,
     onSearch: () -> Unit,
     onCache: () -> Unit,
@@ -134,7 +137,7 @@ fun Sidebar(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Category.ALL.forEach { category ->
+            categories.forEach { category ->
                 NavItem(
                     icon = categoryIcon(category),
                     label = category.name,
@@ -290,12 +293,13 @@ fun PhoneHeader(
 @Composable
 fun CategoryPills(
     selected: Category,
+    categories: List<Category>,
     onSelect: (Category) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scroll = rememberLazyListState()
-    LaunchedEffect(selected.id) {
-        val index = Category.ALL.indexOfFirst { it.id == selected.id }
+    LaunchedEffect(selected.id, categories) {
+        val index = categories.indexOfFirst { it.id == selected.id }
         if (index < 0) return@LaunchedEffect
         // 已经在视野里就别动，否则每次点选都会把整排胶囊弹一下
         val visible = scroll.layoutInfo.visibleItemsInfo.any { it.index == index }
@@ -307,7 +311,7 @@ fun CategoryPills(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        items(Category.ALL, key = { it.id }) { category ->
+        items(categories, key = { it.id }) { category ->
             val current = category.id == selected.id
             val background by animateColorAsState(
                 targetValue = if (current) AppColors.Red else MaterialTheme.colorScheme.surfaceVariant,

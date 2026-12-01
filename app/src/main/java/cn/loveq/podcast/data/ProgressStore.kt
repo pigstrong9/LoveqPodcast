@@ -83,6 +83,14 @@ class ProgressStore(context: Context) {
         persist(prefs.edit().putBoolean(KEY_AUTO_RESUME, on))
     }
 
+    private val _separateWow = MutableStateFlow(prefs.getBoolean(KEY_SEPARATE_WOW, false))
+    val separateWow: StateFlow<Boolean> = _separateWow
+
+    fun setSeparateWow(on: Boolean) {
+        _separateWow.value = on
+        persist(prefs.edit().putBoolean(KEY_SEPARATE_WOW, on))
+    }
+
     /**
      * 启动时自动缓存「当前那期 → 最新」之间未缓存的节目。
      *
@@ -314,6 +322,7 @@ class ProgressStore(context: Context) {
         const val KEY_AUTO_RESUME = "auto_resume"
         const val KEY_AUTO_DOWNLOAD = "auto_download"
         const val KEY_AUTO_DOWNLOAD_CATEGORY = "auto_download_category"
+        const val KEY_SEPARATE_WOW = "separate_wow"
         const val KEY_SKIP_BLANK = "skip_blank"
         const val KEY_SKIP_BLANK_MINUTES = "skip_blank_minutes"
         const val KEY_VOCAL_BOOST = "vocal_boost"

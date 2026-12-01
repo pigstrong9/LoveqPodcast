@@ -52,6 +52,9 @@ class EpisodeIndexStore(context: Context, private val guard: RateLimitGuard) {
     private val _forcedEpoch = MutableStateFlow(0L)
     val forcedEpoch: StateFlow<Long> = _forcedEpoch
 
+    private val _complete = MutableStateFlow(false)
+    val complete: StateFlow<Boolean> = _complete
+
     private var buildJob: Job? = null
     private var pagesDone = 0
     private var totalPagesKnown = 1
@@ -63,8 +66,13 @@ class EpisodeIndexStore(context: Context, private val guard: RateLimitGuard) {
     private val indexIncomplete: Boolean
         get() = _episodes.value.isEmpty() || pagesDone < totalPagesKnown
 
+    private fun publishCompleteness() {
+        _complete.value = !indexIncomplete
+    }
+
     fun ensureIndex(repository: LoveqRepository) {
-        if (buildJob?.isActive == true || _episodes.value.isNotEmpty()) return
+        if (buildJob?.isActive == true) return
+        if (_episodes.value.isNotEmpty() && !indexIncomplete) return
         startIndexing(repository, respectTtl = true)
     }
 
@@ -143,6 +151,7 @@ class EpisodeIndexStore(context: Context, private val guard: RateLimitGuard) {
                 cachedAt = cache.savedAt
             }
         }
+        publishCompleteness()
 
         // 索引完整又还新鲜：启动时直接收工，一次请求都不发。
         // 放在冷却检查之前 —— 这种情况本来就无事可做，不该报「索引暂停更新」
@@ -215,6 +224,7 @@ class EpisodeIndexStore(context: Context, private val guard: RateLimitGuard) {
                 }
                 pagesDone = page
                 _episodes.value = all.toList()
+                publishCompleteness()
                 // 每页都全量落盘 + fsync 太伤闪存（全量 90 多页就是 90 多次），
                 // 攒几页写一次、末页必写。断电最多丢 CACHE_FLUSH_EVERY 页，
                 // 下次启动从文件里的 pagesDone 续抓，不会重来
@@ -243,6 +253,7 @@ class EpisodeIndexStore(context: Context, private val guard: RateLimitGuard) {
             // 已抓页面均已落盘，下次启动自动续抓
         } finally {
             _loading.value = false
+            publishCompleteness()
         }
     }
 
@@ -266,6 +277,7 @@ class EpisodeIndexStore(context: Context, private val guard: RateLimitGuard) {
                 _episodes.value = fetched + old.filterNot { it.id in fetchedIds }
             }
             pagesDone = totalPagesKnown
+            publishCompleteness()
             // 有没有新节目都要落一次盘：savedAt 表示「最后检查时间」，不是「最后变更时间」。
             // 否则「刷新了但没新节目」这条最常见的路径不会更新 savedAt，缓存永远被判成不新鲜，
             // 于是每次启动都白发一个请求 —— 车机一天启动几次就是几个请求，
@@ -280,6 +292,7 @@ class EpisodeIndexStore(context: Context, private val guard: RateLimitGuard) {
         } catch (_: Exception) {
         } finally {
             _loading.value = false
+            publishCompleteness()
         }
     }
 

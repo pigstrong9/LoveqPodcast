@@ -15,6 +15,8 @@ import cn.loveq.podcast.data.PageResult
 import cn.loveq.podcast.data.Progress
 import cn.loveq.podcast.data.RateLimitedException
 import cn.loveq.podcast.data.ThemeMode
+import cn.loveq.podcast.data.filterForCategory
+import cn.loveq.podcast.data.isWow
 import cn.loveq.podcast.data.shouldAutoResume
 import cn.loveq.podcast.playback.AuthEvents
 import cn.loveq.podcast.playback.PlaybackEvents
@@ -28,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -170,6 +173,26 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutoDownloadCategory(id: Int) = store.setAutoDownloadCategory(id)
 
+    val separateWow: StateFlow<Boolean> = store.separateWow
+
+    fun setSeparateWow(on: Boolean) {
+        if (store.separateWow.value == on) return
+        store.setSeparateWow(on)
+        val current = _state.value.category
+        when {
+            !on && current.id == Category.WOW_ID -> switchCategory(Category.ALL.first())
+            current.id == Category.CANTONESE_ID -> {
+                _state.update {
+                    it.copy(scrollResetToken = it.scrollResetToken + 1, scrollToId = null)
+                }
+                if (cached(Category.CANTONESE_ID, 1) == null) {
+                    _state.update { it.copy(episodes = emptyList(), initialLoading = true, error = null) }
+                }
+                loadInitial(clearFilter = true)
+            }
+        }
+    }
+
     /** 外观模式：跟随系统 / 浅色 / 深色 */
     val themeMode: StateFlow<ThemeMode> = store.themeMode
 
@@ -226,6 +249,30 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
             loveqApp.indexStore.ensureIndex(repo)
             null
         }
+        viewModelScope.launch {
+            combine(
+                loveqApp.indexStore.episodes,
+                loveqApp.indexStore.complete,
+                loveqApp.indexStore.loading
+            ) { all, complete, loading -> Triple(all, complete, loading) }
+                .collect { (all, complete, loading) ->
+                    val current = _state.value
+                    if (current.category.id != Category.WOW_ID || current.filtering) return@collect
+                    val episodes = all.filterForCategory(Category.WOW_ID, true)
+                    _state.update {
+                        if (it.category.id != Category.WOW_ID || it.filtering) it
+                        else it.copy(
+                            episodes = episodes,
+                            startPage = 1,
+                            loadedEndPage = 1,
+                            totalPages = if (complete) 1 else WOW_INDEX_PENDING_PAGES,
+                            initialLoading = episodes.isEmpty() && loading,
+                            loadingDown = loading && !complete,
+                            offline = false
+                        )
+                    }
+                }
+        }
         loadInitial()
         restoreListPosition()
         autoResumeOnLaunch()
@@ -247,7 +294,9 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
             // 等首屏加载结束，否则会被 jumpToDate 里的 loadJob.cancel 打断
             state.first { !it.initialLoading }
             if (saved.categoryId != 0 && saved.categoryId != _state.value.category.id) {
-                Category.ALL.firstOrNull { it.id == saved.categoryId }?.let { switchCategory(it) }
+                Category.visible(store.separateWow.value)
+                    .firstOrNull { it.id == saved.categoryId }
+                    ?.let { switchCategory(it) }
                 state.first { !it.initialLoading }
             }
             jumpToDate(saved.year, saved.month)
@@ -280,6 +329,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun switchCategory(category: Category) {
         if (_state.value.category.id == category.id) return
+        if (category.id == Category.WOW_ID && !store.separateWow.value) return
         loadJob?.cancel()
         _state.update {
             it.copy(
@@ -305,6 +355,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
         }
         // 换分类后回到该分类的最新一期，上次的筛选位置作废
         store.setListPosition(category.id, 0, 0)
+        if (category.id == Category.WOW_ID) loveqApp.indexStore.ensureIndex(repo)
         loadInitial()
     }
 
@@ -313,7 +364,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
      * 返回 false 表示已经在边界，调用方好决定要不要给触觉反馈。
      */
     fun switchCategoryBy(delta: Int): Boolean {
-        val all = Category.ALL
+        val all = Category.visible(store.separateWow.value)
         val current = _state.value.category.id
         val i = all.indexOfFirst { it.id == current }
         val next = (i + delta).coerceIn(0, all.lastIndex)
@@ -362,12 +413,32 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                 loadMoreError = false
             )
         }
+        if (catId == Category.WOW_ID) {
+            val episodes = loveqApp.indexStore.episodes.value
+                .filterForCategory(Category.WOW_ID, true)
+            val complete = loveqApp.indexStore.complete.value
+            val loading = loveqApp.indexStore.loading.value
+            _state.update {
+                it.copy(
+                    episodes = episodes,
+                    startPage = 1,
+                    loadedEndPage = 1,
+                    totalPages = if (complete) 1 else WOW_INDEX_PENDING_PAGES,
+                    initialLoading = episodes.isEmpty() && loading,
+                    loadingDown = loading && !complete,
+                    offline = false,
+                    loadMoreError = false,
+                    error = null
+                ).withoutFilter(clearFilter)
+            }
+            return
+        }
         // 抓过第 1 页就先立刻画出来，再后台对一遍新数据。
         // 分类来回切、或者从筛选态退出来的时候，不该每次都干等一次网络往返
         cached(catId, 1)?.let { first ->
             _state.update {
                 it.copy(
-                    episodes = first.episodes,
+                    episodes = first.episodes.filterForCategory(catId, store.separateWow.value),
                     startPage = 1,
                     loadedEndPage = 1,
                     totalPages = first.totalPages,
@@ -380,14 +451,21 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
         }
         loadJob = viewModelScope.launch {
             try {
-                val result = repo.loadPage(1, catId)
+                var page = 1
+                var result = repo.loadPage(page, catId).also { cache(catId, page, it) }
+                var visible = result.episodes.filterForCategory(catId, store.separateWow.value)
+                while (visible.isEmpty() && page < result.totalPages) {
+                    if (loadGen != gen) return@launch
+                    page++
+                    result = repo.loadPage(page, catId).also { cache(catId, page, it) }
+                    visible = result.episodes.filterForCategory(catId, store.separateWow.value)
+                }
                 if (loadGen != gen) return@launch
-                cache(catId, 1, result)
                 _state.update {
                     it.copy(
-                        episodes = result.episodes,
+                        episodes = visible,
                         startPage = 1,
-                        loadedEndPage = 1,
+                        loadedEndPage = page,
                         totalPages = result.totalPages,
                         initialLoading = false,
                         offline = false,
@@ -407,6 +485,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     emptyList()
                 }
+                val visibleFallback = fallback.filterForCategory(catId, store.separateWow.value)
                 if (fallback.isEmpty()) {
                     // 屏幕上已经有缓存画出来的列表时，不能因为一次刷新失败
                     // 就把整屏换成错误页 —— 那是把能看到的东西弄没了。
@@ -431,7 +510,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     _state.update {
                         it.copy(
-                            episodes = fallback.take(LoveqParser.PAGE_SIZE),
+                            episodes = visibleFallback.take(LoveqParser.PAGE_SIZE),
                             startPage = 1,
                             loadedEndPage = 1,
                             // 这个 1 是「一共多少页还不知道」，不是「真只有一页」。
@@ -460,21 +539,57 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
         loadJob?.cancel()
         val gen = ++loadGen
         val catId = _state.value.category.id
+        if (catId == Category.WOW_ID) {
+            val episodes = loveqApp.indexStore.episodes.value
+                .filterForCategory(Category.WOW_ID, true)
+            val complete = loveqApp.indexStore.complete.value
+            val loading = loveqApp.indexStore.loading.value
+            _state.update {
+                it.copy(
+                    episodes = episodes,
+                    startPage = 1,
+                    loadedEndPage = 1,
+                    totalPages = if (complete) 1 else WOW_INDEX_PENDING_PAGES,
+                    initialLoading = episodes.isEmpty() && loading,
+                    refreshing = false,
+                    loadingDown = loading && !complete,
+                    loadingUp = false,
+                    jumping = false,
+                    loadMoreError = false,
+                    filterYear = 0,
+                    filterMonth = 0,
+                    filterExhausted = false,
+                    scrollToId = null,
+                    error = null
+                )
+            }
+            store.setListPosition(catId, 0, 0)
+            return
+        }
         loadJob = viewModelScope.launch {
             _state.update {
                 it.copy(refreshing = true, loadingDown = false, loadingUp = false, jumping = false)
             }
             try {
-                val result = repo.loadPage(1, catId)
+                val refreshed = mutableMapOf<Int, PageResult>()
+                var page = 1
+                var result = repo.loadPage(page, catId).also { refreshed[page] = it }
+                var visible = result.episodes.filterForCategory(catId, store.separateWow.value)
+                while (visible.isEmpty() && page < result.totalPages) {
+                    if (loadGen != gen) return@launch
+                    page++
+                    result = repo.loadPage(page, catId).also { refreshed[page] = it }
+                    visible = result.episodes.filterForCategory(catId, store.separateWow.value)
+                }
                 if (loadGen != gen) return@launch
                 // 官网只增不删：刷新后旧的第 2..N 页缓存已整体后移，
-                // 继续复用它会和新的第 1 页拼出缺口，所以整类缓存只保留刚取到的第 1 页
-                pageCache[catId] = mutableMapOf(1 to result)
+                // 继续复用它会和新的第 1 页拼出缺口，所以整类缓存只保留刚取到的页面
+                pageCache[catId] = refreshed
                 _state.update {
                     it.copy(
-                        episodes = result.episodes,
+                        episodes = visible,
                         startPage = 1,
-                        loadedEndPage = 1,
+                        loadedEndPage = page,
                         totalPages = result.totalPages,
                         initialLoading = false,
                         offline = false,
@@ -529,6 +644,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
             loadAdjacentPeriod(older = true)
             return
         }
+        if (s.category.id == Category.WOW_ID) return
         // 翻完全库就停：筛选态不再走这条路径，也就不需要再拿筛选标志兜底
         if (s.loadedEndPage >= s.totalPages) return
         val catId = s.category.id
@@ -537,8 +653,17 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(loadingDown = true, loadMoreError = false) }
             try {
-                val result = cached(catId, next)
-                    ?: repo.loadPage(next, catId).also { cache(catId, next, it) }
+                var page = next
+                var result = cached(catId, page)
+                    ?: repo.loadPage(page, catId).also { cache(catId, page, it) }
+                var visible = result.episodes.filterForCategory(catId, store.separateWow.value)
+                while (visible.isEmpty() && page < result.totalPages) {
+                    if (loadGen != gen) return@launch
+                    page++
+                    result = cached(catId, page)
+                        ?: repo.loadPage(page, catId).also { cache(catId, page, it) }
+                    visible = result.episodes.filterForCategory(catId, store.separateWow.value)
+                }
                 if (loadGen != gen) return@launch
                 _state.update {
                     // 基准页不匹配说明列表已被刷新/跳转替换，丢弃这页避免拼出缺口
@@ -548,8 +673,8 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                         // 去重兜底：万一页边界重叠，重复 id 会让 LazyColumn 的 key 冲突崩溃
                         val existing = it.episodes.mapTo(HashSet<Long>(it.episodes.size * 2)) { e -> e.id }
                         it.copy(
-                            episodes = it.episodes + result.episodes.filterNot { e -> e.id in existing },
-                            loadedEndPage = next,
+                            episodes = it.episodes + visible.filterNot { e -> e.id in existing },
+                            loadedEndPage = page,
                             totalPages = result.totalPages,
                             loadingDown = false
                         )
@@ -573,6 +698,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
             loadAdjacentPeriod(older = false)
             return
         }
+        if (s.category.id == Category.WOW_ID) return
         if (s.startPage <= 1) return
         val catId = s.category.id
         val gen = loadGen
@@ -580,8 +706,17 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(loadingUp = true) }
             try {
-                val result = cached(catId, prev)
-                    ?: repo.loadPage(prev, catId).also { cache(catId, prev, it) }
+                var page = prev
+                var result = cached(catId, page)
+                    ?: repo.loadPage(page, catId).also { cache(catId, page, it) }
+                var visible = result.episodes.filterForCategory(catId, store.separateWow.value)
+                while (visible.isEmpty() && page > 1) {
+                    if (loadGen != gen) return@launch
+                    page--
+                    result = cached(catId, page)
+                        ?: repo.loadPage(page, catId).also { cache(catId, page, it) }
+                    visible = result.episodes.filterForCategory(catId, store.separateWow.value)
+                }
                 if (loadGen != gen) return@launch
                 _state.update {
                     if (it.startPage != prev + 1) {
@@ -589,8 +724,8 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         val existing = it.episodes.mapTo(HashSet<Long>(it.episodes.size * 2)) { e -> e.id }
                         it.copy(
-                            episodes = result.episodes.filterNot { e -> e.id in existing } + it.episodes,
-                            startPage = prev,
+                            episodes = visible.filterNot { e -> e.id in existing } + it.episodes,
+                            startPage = page,
                             loadingUp = false
                         )
                     }
@@ -638,20 +773,24 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                         break
                     }
                     val hit = cachedPeriod(catId, target.first, target.second)
-                    if (hit != null) {
-                        found = hit.episodes
-                        atArchiveEnd = older && isArchiveStart(target.first, target.second)
-                        break
+                    val result = if (hit != null) {
+                        PeriodResult(
+                            episodes = hit.episodes,
+                            totalPages = hit.totalPages,
+                            atArchiveEnd = older && isArchiveStart(target.first, target.second)
+                        )
+                    } else {
+                        fetchPeriod(catId, target.first, target.second)
                     }
-                    val result = fetchPeriod(catId, target.first, target.second)
-                    if (result.episodes.isNotEmpty()) {
-                        found = result.episodes
+                    val visible = result.episodes.filterForCategory(catId, store.separateWow.value)
+                    if (visible.isNotEmpty()) {
+                        found = visible
                         atArchiveEnd = older &&
                             (result.atArchiveEnd || isArchiveStart(target.first, target.second))
-                        toSave = target to result
+                        if (hit == null && catId != Category.WOW_ID) toSave = target to result
                         break
                     }
-                    // 这个月/年没有节目（停更、换季）：继续往前找，不要在这里断掉
+                    // 这个月/年没有节目，或节目都被设置过滤掉了：继续往前找
                     if (result.atArchiveEnd) {
                         atArchiveEnd = true
                         break
@@ -756,6 +895,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
      * 只存过整年时也能拆出某个月，避免为了一个月再把整年翻一遍。
      */
     private suspend fun cachedPeriod(catId: Int, year: Int, month: Int): EpisodeCacheStore.Entry? {
+        if (catId == Category.WOW_ID) return null
         if (!loveqApp.episodeCache.isStable(year, month)) return null
         return withContext(Dispatchers.IO) {
             loveqApp.episodeCache.load(catId, year, month) ?: if (month > 0) {
@@ -791,6 +931,14 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
         // 当成页首会把二分边界甩到很后面，当成页尾会让这一段被提前判定结束
         val usable: (Episode) -> Boolean =
             if (granular) ({ e -> e.year != 0 && e.month != 0 }) else ({ e -> e.year != 0 })
+
+        if (catId == Category.WOW_ID) {
+            val all = index.value.filterForCategory(Category.WOW_ID, true)
+            val matched = all.filter { usable(it) && key(it) == target }
+            val atEnd = loveqApp.indexStore.complete.value &&
+                all.none { usable(it) && key(it) < target }
+            return PeriodResult(matched, 1, atEnd)
+        }
 
         var totalPages = _state.value.totalPages
         suspend fun pageAt(p: Int): PageResult {
@@ -888,14 +1036,21 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                     fetchPeriod(catId, year, month)
                 }
                 if (loadGen != gen) return@launch
-                if (result.episodes.isEmpty()) {
+                val visible = result.episodes.filterForCategory(catId, store.separateWow.value)
+                if (visible.isEmpty()) {
                     _state.update { it.copy(totalPages = result.totalPages) }
-                    PlaybackEvents.report("没有找到 $label 的节目")
+                    PlaybackEvents.report(
+                        if (catId == Category.WOW_ID && !loveqApp.indexStore.complete.value) {
+                            "节目索引尚未建完，请稍后重试"
+                        } else {
+                            "没有找到 $label 的节目"
+                        }
+                    )
                     return@launch
                 }
                 _state.update {
                     it.copy(
-                        episodes = result.episodes,
+                        episodes = visible,
                         // 筛选态一节一节加载，页游标不参与；给个一致值即可
                         startPage = 1,
                         loadedEndPage = 1,
@@ -912,7 +1067,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                 // 月份跳转至少再带上前一个月：最新月份往往只有几集，
                 // 单独一屏会显得空，换个月份也只看到零散几期
                 if (month > 0) loadAdjacentPeriod(older = true)
-                if (cached == null) {
+                if (cached == null && catId != Category.WOW_ID) {
                     withContext(Dispatchers.IO) {
                         loveqApp.episodeCache.save(
                             catId, year, month, result.episodes, result.totalPages
@@ -1013,10 +1168,18 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch {
-            // 主归档的节目不在当前分类时先切回粤语节目，
+            // 主归档的节目不在当前分类时先切回对应栏目，
             // 否则 jumpToDate 会在错的分类里找，最后只报一句「没有找到」
-            if (inIndex != null && _state.value.category.id != Category.CANTONESE_ID) {
-                Category.ALL.firstOrNull { it.id == Category.CANTONESE_ID }?.let { switchCategory(it) }
+            val separateWow = store.separateWow.value
+            val targetCategory = if (separateWow && episode.isWow()) {
+                Category.WOW
+            } else {
+                Category.ALL.first()
+            }
+            val shouldSwitch = inIndex != null ||
+                (inList == null && separateWow && episode.isWow())
+            if (shouldSwitch && _state.value.category.id != targetCategory.id) {
+                switchCategory(targetCategory)
                 state.first { !it.initialLoading }
             }
             jumpToDate(episode.year, episode.month, scrollToId = id)
@@ -1064,6 +1227,9 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val QUEUE_AHEAD = 50
+
+        /** 索引未建完时让页脚保持“未到底”状态，真实数据仍由索引 collector 推送 */
+        const val WOW_INDEX_PENDING_PAGES = 2
 
         /** 归档最早一期是 2003.06.15，再往前就没有更早的月份了 */
         const val ARCHIVE_START_YEAR = 2003

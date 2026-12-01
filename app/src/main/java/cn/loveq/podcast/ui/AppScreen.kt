@@ -51,6 +51,7 @@ import cn.loveq.podcast.data.DownloadManager
 import cn.loveq.podcast.data.Episode
 import cn.loveq.podcast.data.Progress
 import cn.loveq.podcast.data.UpdateStatus
+import cn.loveq.podcast.data.isWow
 import cn.loveq.podcast.playback.MediaCache
 import cn.loveq.podcast.playback.AuthEvents
 import cn.loveq.podcast.playback.PlaybackEvents
@@ -113,6 +114,8 @@ fun AppScreen(
     val autoResume by viewModel.autoResume.collectAsStateWithLifecycle()
     val autoDownload by viewModel.autoDownload.collectAsStateWithLifecycle()
     val autoDownloadCategory by viewModel.autoDownloadCategory.collectAsStateWithLifecycle()
+    val separateWow by viewModel.separateWow.collectAsStateWithLifecycle()
+    val categories = remember(separateWow) { Category.visible(separateWow) }
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val updateStatus by viewModel.updateStatus.collectAsStateWithLifecycle()
     val account by viewModel.account.collectAsStateWithLifecycle()
@@ -237,7 +240,13 @@ fun AppScreen(
     val currentEp = currentEpisode(state.episodes, playingMediaId, progressMap)
     val nowTitle = metaTitle ?: currentEp?.title?.ifBlank { currentEp.date } ?: ""
     val nowDate = metaDate ?: currentEp?.date ?: ""
-    val archiveCount = if (state.category.id == Category.CANTONESE_ID) index.size else 0
+    val archiveCount = remember(index, separateWow, state.category.id) {
+        when {
+            state.category.id != Category.CANTONESE_ID -> 0
+            separateWow -> index.count { !it.isWow() }
+            else -> index.size
+        }
+    }
     val nowSub = listOf(state.category.name, nowDate).filter { it.isNotBlank() }.joinToString(" · ")
 
     /**
@@ -307,6 +316,7 @@ fun AppScreen(
                     Row(Modifier.fillMaxSize()) {
                         Sidebar(
                             selected = state.category,
+                            categories = categories,
                             onSelect = viewModel::switchCategory,
                             onSearch = { searchOpen = true },
                             onCache = { settingsOpen = true },
@@ -407,6 +417,7 @@ fun AppScreen(
                     )
                     CategoryPills(
                         selected = state.category,
+                        categories = categories,
                         onSelect = viewModel::switchCategory
                     )
                     // 迷你胶囊悬浮在列表上（与宽屏一致）：列表滚到胶囊底下，底部避让出胶囊高度
@@ -437,7 +448,7 @@ fun AppScreen(
                             // 三栏有侧栏常驻，再让列表可滑只会误触
                             onSwipeCategory = { delta -> viewModel.switchCategoryBy(delta) },
                             swipeHint = { delta ->
-                                val all = Category.ALL
+                                val all = categories
                                 val i = all.indexOfFirst { it.id == state.category.id }
                                 all.getOrNull(i + delta)?.name
                             },
@@ -585,6 +596,8 @@ fun AppScreen(
             onAutoDownloadChange = viewModel::setAutoDownload,
             autoDownloadCategoryId = autoDownloadCategory,
             onAutoDownloadCategoryChange = viewModel::setAutoDownloadCategory,
+            separateWow = separateWow,
+            onSeparateWowChange = viewModel::setSeparateWow,
             skipBlankMinutes = skipBlankMinutes,
             onSkipBlankMinutes = viewModel::setSkipBlankMinutes,
             themeMode = themeMode,
