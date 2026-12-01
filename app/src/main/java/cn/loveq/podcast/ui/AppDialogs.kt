@@ -6,6 +6,13 @@
 package cn.loveq.podcast.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -273,9 +280,8 @@ internal fun SettingsDialog(
     val cacheLabel = (cacheBytes?.let { formatSize(it) } ?: "统计中…") + " / $cacheCap"
     // 未完成 = 排队中 / 下载中 / 失败；已下完的整集不动
     val unfinished = downloads.count { it.state != DownloadManager.State.DONE }
-    // 四个二级页共用一条滚动状态，切页时归零，免得从一页底部进到另一页还停在底部
-    val scroll = rememberScrollState()
-    LaunchedEffect(page) { scroll.scrollTo(0) }
+    // 滚动状态放在 AnimatedContent 内部按页独立：切页时新页自然从顶部开始，
+    // 也避免切换动画期间新旧两页共用一条 scroll state 互相干扰。
 
     BackHandler(onBack = {
         if (page == SettingsPage.HOME) onDismiss() else page = SettingsPage.HOME
@@ -327,17 +333,35 @@ internal fun SettingsDialog(
                     Text("关闭", color = AppColors.Red, fontWeight = FontWeight.Bold)
                 }
             }
-            Column(
-                Modifier
+            // 注意：AnimatedContent 必须放在滚动容器外面。
+            // 之前把 .verticalScroll 套在它上面，滚动容器给子元素无限高约束，
+            // 切换时新旧两页内容错位叠在一起（"关于"入口顶到最上面、播放组被裁切）。
+            // 现在由 AnimatedContent 占满固定高度做切换，滚动交给每页自己的 Column。
+            AnimatedContent(
+                targetState = page,
+                transitionSpec = {
+                    val forward = targetState != SettingsPage.HOME
+                    val offset = { width: Int -> width / 12 }
+                    (if (forward) slideInHorizontally(tween(240), offset)
+                    else slideInHorizontally(tween(240)) { -offset(it) }) + fadeIn(tween(200)) togetherWith
+                        (if (forward) slideOutHorizontally(tween(220)) { -offset(it) }
+                        else slideOutHorizontally(tween(220), offset)) + fadeOut(tween(160))
+                },
+                label = "settingsPage",
+                modifier = Modifier
                     .weight(1f)
                     // 车机三栏很宽：内容限宽居中，行不会被拉成通栏
                     .align(Alignment.CenterHorizontally)
                     .widthIn(max = 680.dp)
                     .fillMaxWidth()
-                    .verticalScroll(scroll)
-                    .padding(horizontal = 20.dp)
-            ) {
-                when (page) {
+            ) { targetPage ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                ) {
+                when (targetPage) {
                 SettingsPage.HOME -> {
                     // ---- 账号 ----
                     Text(
@@ -697,6 +721,7 @@ internal fun SettingsDialog(
                 }
                 }
                 Spacer(Modifier.height(24.dp))
+                }
             }
         }
     }
