@@ -112,6 +112,7 @@ fun AppScreen(
     val metaDate by viewModel.nowDate.collectAsStateWithLifecycle()
     val immersive by viewModel.immersive.collectAsStateWithLifecycle()
     val autoResume by viewModel.autoResume.collectAsStateWithLifecycle()
+    val checkNewOnLaunch by viewModel.checkNewOnLaunch.collectAsStateWithLifecycle()
     val autoDownload by viewModel.autoDownload.collectAsStateWithLifecycle()
     val autoDownloadCategory by viewModel.autoDownloadCategory.collectAsStateWithLifecycle()
     val separateWow by viewModel.separateWow.collectAsStateWithLifecycle()
@@ -343,6 +344,7 @@ fun AppScreen(
                             retry = viewModel::retry,
                             onPickDate = { dateDialogYear = it },
                             onClearDateFilter = viewModel::clearDateFilter,
+                            onFirstVisibleEpisode = viewModel::setFirstVisibleEpisode,
                             topInset = topInset,
                             modifier = Modifier.weight(1f),
                             selection = selectionArgs,
@@ -438,6 +440,7 @@ fun AppScreen(
                             retry = viewModel::retry,
                             onPickDate = { dateDialogYear = it },
                             onClearDateFilter = viewModel::clearDateFilter,
+                            onFirstVisibleEpisode = viewModel::setFirstVisibleEpisode,
                             // 这里不能再传 topInset：竖屏是 PhoneHeader→胶囊→列表 纵向堆叠，
                             // PhoneHeader 已经避让过状态栏，而 windowInsetsPadding 只在自己的
                             // 子树里消费 inset、不会替后面的兄弟节点消费，再 pad 一次
@@ -592,6 +595,8 @@ fun AppScreen(
             onImmersiveChange = viewModel::setImmersive,
             autoResume = autoResume,
             onAutoResumeChange = viewModel::setAutoResume,
+            checkNewOnLaunch = checkNewOnLaunch,
+            onCheckNewOnLaunchChange = viewModel::setCheckNewOnLaunch,
             autoDownload = autoDownload,
             onAutoDownloadChange = viewModel::setAutoDownload,
             autoDownloadCategoryId = autoDownloadCategory,

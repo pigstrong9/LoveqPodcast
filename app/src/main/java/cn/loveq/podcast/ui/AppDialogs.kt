@@ -218,6 +218,8 @@ internal fun SettingsDialog(
     onImmersiveChange: (Boolean) -> Unit,
     autoResume: Boolean,
     onAutoResumeChange: (Boolean) -> Unit,
+    checkNewOnLaunch: Boolean,
+    onCheckNewOnLaunchChange: (Boolean) -> Unit,
     /** 启动时自动缓存「当前期 → 最新」之间未缓存的节目 */
     autoDownload: Boolean,
     onAutoDownloadChange: (Boolean) -> Unit,
@@ -409,6 +411,13 @@ internal fun SettingsDialog(
                         subtitle = "开启后新增独立栏目，并从粤语节目列表隐藏。",
                         checked = separateWow,
                         onChange = onSeparateWowChange
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    SwitchRow(
+                        title = "启动时自动检查新集",
+                        subtitle = "打开应用时检查当前栏目，有新集自动插入，不回到顶部。",
+                        checked = checkNewOnLaunch,
+                        onChange = onCheckNewOnLaunchChange
                     )
 
                     Spacer(Modifier.height(22.dp))

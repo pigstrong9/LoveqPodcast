@@ -17,6 +17,7 @@ import cn.loveq.podcast.data.RateLimitedException
 import cn.loveq.podcast.data.ThemeMode
 import cn.loveq.podcast.data.filterForCategory
 import cn.loveq.podcast.data.isWow
+import cn.loveq.podcast.data.prependNewEpisodes
 import cn.loveq.podcast.data.shouldAutoResume
 import cn.loveq.podcast.playback.AuthEvents
 import cn.loveq.podcast.playback.PlaybackEvents
@@ -163,6 +164,10 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutoResume(on: Boolean) = store.setAutoResume(on)
 
+    val checkNewOnLaunch: StateFlow<Boolean> = store.checkNewOnLaunch
+
+    fun setCheckNewOnLaunch(on: Boolean) = store.setCheckNewOnLaunch(on)
+
     /** 启动时是否自动缓存「当前期 → 最新」之间未缓存的节目 */
     val autoDownload: StateFlow<Boolean> = store.autoDownload
 
@@ -237,6 +242,17 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
     /** 整表替换代数：分类切换/刷新/跳转时递增，分页等旧任务据此丢弃过期结果 */
     private var loadGen = 0
 
+    private var firstVisibleEpisodeId: Long? = null
+    private var pendingLaunchCheck = false
+
+    fun setFirstVisibleEpisode(id: Long?) {
+        firstVisibleEpisodeId = id
+        if (pendingLaunchCheck && id != null) {
+            pendingLaunchCheck = false
+            checkNewEpisodesOnLaunch()
+        }
+    }
+
     init {
         // 索引平时零请求（respectTtl=true，24 小时内不重抓）。但自动缓存要靠索引判断
         // 「当前期 → 最新」有没有新集，索引停在昨天就会漏掉今天新发的节目。
@@ -257,7 +273,32 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
             ) { all, complete, loading -> Triple(all, complete, loading) }
                 .collect { (all, complete, loading) ->
                     val current = _state.value
-                    if (current.category.id != Category.WOW_ID || current.filtering) return@collect
+                    if (current.category.id != Category.WOW_ID) return@collect
+                    if (current.filtering) {
+                        val merged = current.episodes.prependNewEpisodes(
+                            all,
+                            filterYear = current.filterYear,
+                            filterMonth = current.filterMonth,
+                            categoryId = Category.WOW_ID,
+                            separateWow = true
+                        )
+                        if (merged.size != current.episodes.size) {
+                            val anchor = firstVisibleEpisodeId
+                            _state.update {
+                                if (it.category.id != Category.WOW_ID || !it.filtering) it
+                                else it.copy(
+                                    episodes = merged,
+                                    scrollResetToken = if (anchor != null) {
+                                        it.scrollResetToken + 1
+                                    } else {
+                                        it.scrollResetToken
+                                    },
+                                    scrollToId = anchor
+                                )
+                            }
+                        }
+                        return@collect
+                    }
                     val episodes = all.filterForCategory(Category.WOW_ID, true)
                     _state.update {
                         if (it.category.id != Category.WOW_ID || it.filtering) it
@@ -274,7 +315,11 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                 }
         }
         loadInitial()
-        restoreListPosition()
+        viewModelScope.launch {
+            state.first { !it.initialLoading }
+            restoreListPosition()
+            if (store.checkNewOnLaunch.value) checkNewEpisodesOnLaunch()
+        }
         autoResumeOnLaunch()
         autoDownloadOnLaunch(epochBeforeRefresh)
     }
@@ -285,21 +330,52 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
      * 用户翻到 2010 年的某个月后退出，再打开时若从最新一期重新开始，
      * 想找回去要翻几十页。这里在首屏加载完成后把列表定位回上次的时段。
      */
-    private fun restoreListPosition() {
+    private suspend fun restoreListPosition() {
         val saved = store.listPosition()
         if (saved.year == 0) return
         // 自动续播会把列表定位到正在播的那期，这里不再重复跳
         if (shouldAutoResume(store.autoResume.value, store.lastId.value?.let(store::get))) return
-        viewModelScope.launch {
-            // 等首屏加载结束，否则会被 jumpToDate 里的 loadJob.cancel 打断
+        // 等首屏加载结束，否则会被 jumpToDate 里的 loadJob.cancel 打断
+        state.first { !it.initialLoading }
+        if (saved.categoryId != 0 && saved.categoryId != _state.value.category.id) {
+            Category.visible(store.separateWow.value)
+                .firstOrNull { it.id == saved.categoryId }
+                ?.let { switchCategory(it) }
             state.first { !it.initialLoading }
-            if (saved.categoryId != 0 && saved.categoryId != _state.value.category.id) {
-                Category.visible(store.separateWow.value)
-                    .firstOrNull { it.id == saved.categoryId }
-                    ?.let { switchCategory(it) }
-                state.first { !it.initialLoading }
-            }
-            jumpToDate(saved.year, saved.month)
+        }
+        val jump = jumpToDate(saved.year, saved.month)
+        if (jump != null) jump.join() else state.first { !it.jumping }
+    }
+
+    private fun checkNewEpisodesOnLaunch() {
+        val current = _state.value
+        val anchor = firstVisibleEpisodeId
+        if (current.episodes.isEmpty() || anchor == null ||
+            current.episodes.none { it.id == anchor }
+        ) {
+            pendingLaunchCheck = true
+            return
+        }
+        val catId = current.category.id
+        if (catId == Category.WOW_ID) {
+            loveqApp.indexStore.refresh(repo)
+            return
+        }
+        val latest = cached(catId, 1)?.episodes ?: return
+        val merged = current.episodes.prependNewEpisodes(
+            latest,
+            filterYear = current.filterYear,
+            filterMonth = current.filterMonth,
+            categoryId = catId,
+            separateWow = store.separateWow.value
+        )
+        if (merged.size == current.episodes.size) return
+        _state.update {
+            it.copy(
+                episodes = merged,
+                scrollResetToken = it.scrollResetToken + 1,
+                scrollToId = anchor
+            )
         }
     }
 
@@ -1006,8 +1082,8 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
      * 历史月份的内容不会变；当前月（年）还在更新，仍然走官网。
      * 没缓存时才去官网二分定位，逻辑见 [fetchPeriod]。
      */
-    fun jumpToDate(year: Int, month: Int = 0, scrollToId: Long? = null) {
-        if (_state.value.jumping) return
+    fun jumpToDate(year: Int, month: Int = 0, scrollToId: Long? = null): Job? {
+        if (_state.value.jumping) return null
         loadJob?.cancel()
         val gen = ++loadGen
         val catId = _state.value.category.id
@@ -1091,6 +1167,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                 if (loadGen == gen) _state.update { it.copy(jumping = false) }
             }
         }
+        return loadJob
     }
 
     /** 退出日期筛选：回到最新一期（第 1 页有缓存就秒回） */

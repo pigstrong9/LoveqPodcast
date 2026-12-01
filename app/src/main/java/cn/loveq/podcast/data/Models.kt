@@ -43,6 +43,30 @@ fun List<Episode>.filterForCategory(categoryId: Int, separateWow: Boolean): List
     else -> this
 }
 
+fun List<Episode>.prependNewEpisodes(
+    latest: List<Episode>,
+    filterYear: Int = 0,
+    filterMonth: Int = 0,
+    categoryId: Int? = null,
+    separateWow: Boolean = false
+): List<Episode> {
+    val existingIds = mapTo(HashSet(size * 2)) { it.id }
+    val eligibleLatest = if (categoryId != null) {
+        latest.filterForCategory(categoryId, separateWow)
+    } else {
+        latest
+    }
+    val fresh = eligibleLatest.filter { episode ->
+        episode.id !in existingIds &&
+            (filterYear == 0 || if (filterMonth == 0) {
+                episode.year == filterYear
+            } else {
+                episode.yearMonth == filterYear * 100 + filterMonth
+            })
+    }.distinctBy { it.id }
+    return if (fresh.isEmpty()) this else fresh + this
+}
+
 data class Episode(
     val id: Long,
     val date: String,

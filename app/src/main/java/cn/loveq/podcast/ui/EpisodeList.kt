@@ -94,6 +94,8 @@ import cn.loveq.podcast.data.canResume
 import cn.loveq.podcast.ui.theme.AppColors
 import java.util.Calendar
 import kotlin.math.abs
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -107,6 +109,12 @@ private val SWIPE_FLING_VELOCITY_DP = 900.dp
 
 /** 回到顶部：超过这个条目数就不做逐格动画，直接瞬移 */
 private const val SNAP_TO_TOP_AFTER = 30
+
+/** 最近十期不显示回到顶部，避免听最近节目时顶部按钮常驻 */
+private const val BACK_TO_TOP_AFTER_ITEMS = 10
+
+internal fun shouldShowBackToTop(filtering: Boolean, firstVisibleItemIndex: Int): Boolean =
+    filtering || firstVisibleItemIndex >= BACK_TO_TOP_AFTER_ITEMS
 
 /** 拖动时列表跟随手指的位移比例：跟得太死会让人以为整页要翻走 */
 private const val RUBBER_BAND = 0.12f
@@ -169,6 +177,7 @@ fun EpisodeListPane(
     retry: () -> Unit,
     onPickDate: (Int) -> Unit,
     onClearDateFilter: () -> Unit,
+    onFirstVisibleEpisode: (Long?) -> Unit = {},
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     /** 状态栏避让量：背景画到屏幕最上沿，只把内容挪下来，这样顶部不断层 */
@@ -185,6 +194,16 @@ fun EpisodeListPane(
         onEnterSelect, onToggleSelect, onExitSelect, onOfflineSelected
     ) = selection
     val listState = rememberLazyListState()
+    val updatedOnFirstVisibleEpisode by rememberUpdatedState(onFirstVisibleEpisode)
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.key is Long }
+                ?.key as? Long
+        }
+            .distinctUntilChanged()
+            .collect { updatedOnFirstVisibleEpisode(it) }
+    }
     val episodeCount = state.episodes.size
     val startPage = state.startPage
     // 顶部标题：筛选态显示实际加载范围，未筛选时显示总期数
@@ -324,9 +343,11 @@ fun EpisodeListPane(
     }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    // 主列表滚过第一项后出现「回到顶部」；筛选态始终显示，用来退回完整列表
+    // 最近十期不显示回到顶部；筛选态始终显示，用来退回完整列表
     val showBackToTop by remember(state.filtering) {
-        derivedStateOf { state.filtering || listState.firstVisibleItemIndex > 0 }
+        derivedStateOf {
+            shouldShowBackToTop(state.filtering, listState.firstVisibleItemIndex)
+        }
     }
     val backToTop: () -> Unit = {
         if (state.filtering) {

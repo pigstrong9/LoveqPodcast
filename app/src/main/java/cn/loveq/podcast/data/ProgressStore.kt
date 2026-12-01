@@ -83,6 +83,14 @@ class ProgressStore(context: Context) {
         persist(prefs.edit().putBoolean(KEY_AUTO_RESUME, on))
     }
 
+    private val _checkNewOnLaunch = MutableStateFlow(prefs.getBoolean(KEY_CHECK_NEW_ON_LAUNCH, true))
+    val checkNewOnLaunch: StateFlow<Boolean> = _checkNewOnLaunch
+
+    fun setCheckNewOnLaunch(on: Boolean) {
+        _checkNewOnLaunch.value = on
+        persist(prefs.edit().putBoolean(KEY_CHECK_NEW_ON_LAUNCH, on))
+    }
+
     private val _separateWow = MutableStateFlow(prefs.getBoolean(KEY_SEPARATE_WOW, false))
     val separateWow: StateFlow<Boolean> = _separateWow
 
@@ -320,6 +328,7 @@ class ProgressStore(context: Context) {
         const val KEY_BOOST = "boost"
         const val KEY_IMMERSIVE = "immersive"
         const val KEY_AUTO_RESUME = "auto_resume"
+        const val KEY_CHECK_NEW_ON_LAUNCH = "check_new_on_launch"
         const val KEY_AUTO_DOWNLOAD = "auto_download"
         const val KEY_AUTO_DOWNLOAD_CATEGORY = "auto_download_category"
         const val KEY_SEPARATE_WOW = "separate_wow"
