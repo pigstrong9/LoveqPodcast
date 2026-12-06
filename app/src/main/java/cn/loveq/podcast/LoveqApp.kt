@@ -2,6 +2,8 @@ package cn.loveq.podcast
 
 import android.app.Application
 import cn.loveq.podcast.data.AutoDownloadCoordinator
+import cn.loveq.podcast.cluster.DiLinkDevice
+import cn.loveq.podcast.cluster.HeadUnitCard
 import cn.loveq.podcast.data.ApkInstaller
 import cn.loveq.podcast.data.CarNightMode
 import cn.loveq.podcast.data.DownloadManager
@@ -44,6 +46,12 @@ class LoveqApp : Application() {
         private set
     internal lateinit var updates: UpdateCenter
         private set
+
+    /** 车机仪表盘「正在播放」：默认关闭，需用户在设置里开启并授权一次网络 ADB */
+    val headUnitCard: HeadUnitCard by lazy { HeadUnitCard(this) }
+
+    /** 是不是比亚迪 DiLink 车机：决定设置页里显不显示仪表盘那一节（手机上不显示） */
+    val isDiLinkHeadUnit: Boolean by lazy { DiLinkDevice.isDiLink(this) }
 
     override fun onCreate() {
         super.onCreate()

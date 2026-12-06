@@ -345,6 +345,10 @@ fun EpisodeListPane(
         } else {
             listState.scrollToItem(0)
         }
+        // 定位本身就是用户意图（点了继续收听/在听的那期），不该再要求一次手势来「开闸」，
+        // 否则第一次滑动只用来开闸、看不到任何新内容，得像划两次才有效
+        canLoadNewer = true
+        canLoadOlder = true
     }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()

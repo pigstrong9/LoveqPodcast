@@ -4,8 +4,12 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.loveq.podcast.LoveqApp
+import cn.loveq.podcast.cluster.HeadUnitCard
 import cn.loveq.podcast.data.AutoDownloadCoordinator
 import cn.loveq.podcast.data.Category
+import cn.loveq.podcast.data.canResume
+import cn.loveq.podcast.data.categoriesToProbe
+import cn.loveq.podcast.data.categoryForEpisode
 import cn.loveq.podcast.data.Episode
 import cn.loveq.podcast.data.EpisodeCacheStore
 import cn.loveq.podcast.data.LoveqParser
@@ -19,6 +23,7 @@ import cn.loveq.podcast.data.filterForCategory
 import cn.loveq.podcast.data.isWow
 import cn.loveq.podcast.data.prependNewEpisodes
 import cn.loveq.podcast.data.shouldAutoResume
+import cn.loveq.podcast.data.shouldJumpToLastPlayed
 import cn.loveq.podcast.playback.AuthEvents
 import cn.loveq.podcast.playback.PlaybackEvents
 import cn.loveq.podcast.playback.PlayerConnection
@@ -167,6 +172,34 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
     val checkNewOnLaunch: StateFlow<Boolean> = store.checkNewOnLaunch
 
     fun setCheckNewOnLaunch(on: Boolean) = store.setCheckNewOnLaunch(on)
+
+    /** 车机仪表盘显示「正在播放」：开关、状态与两个动作都转给 [cn.loveq.podcast.cluster.HeadUnitCard] */
+    /** 不是 DiLink 车机就不显示仪表盘那一节（手机上打开它只会报「连不上车机 ADB」） */
+    val isDiLinkHeadUnit: Boolean get() = loveqApp.isDiLinkHeadUnit
+
+    val headUnitCardEnabled: StateFlow<Boolean> = loveqApp.headUnitCard.enabled
+
+    val headUnitCardStatus: StateFlow<HeadUnitCard.Status> = loveqApp.headUnitCard.status
+
+    /**
+     * 打开开关就申请授权并立刻同步当前这期（都在 [cn.loveq.podcast.cluster.HeadUnitCard] 里）。
+     *
+     * 这里额外补一次 publish：服务只在**状态变化**时才推，用户如果是在播放中途打开开关，
+     * 可能已经没有新事件了 —— 把界面已知的当前状态补喂一次，卡片才有东西可同步。
+     */
+    fun setHeadUnitCard(on: Boolean) {
+        if (on) {
+            loveqApp.headUnitCard.publish(
+                title = connection.nowTitle.value,
+                artist = connection.nowArtist.value,
+                playing = connection.isPlaying.value
+            )
+        }
+        loveqApp.headUnitCard.setEnabled(on)
+    }
+
+    /** 车机重启后授权失效时的补救：重新申请一次授权 */
+    fun retryHeadUnitCardAuthorize() = loveqApp.headUnitCard.retryAuthorize()
 
     /** 启动时是否自动缓存「当前期 → 最新」之间未缓存的节目 */
     val autoDownload: StateFlow<Boolean> = store.autoDownload
@@ -322,6 +355,19 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
         }
         autoResumeOnLaunch()
         autoDownloadOnLaunch(epochBeforeRefresh)
+
+        // 自动连播换到下一期时也把分类记下来。
+        // 只在「这期确实在当前列表里」时才记 —— 否则用户一边播一边翻到别的分类，
+        // 会把正在播的那期错记成新分类，下次启动反而更偏。
+        viewModelScope.launch {
+            connection.mediaId.collect { mediaId ->
+                val id = mediaId?.toLongOrNull() ?: return@collect
+                val current = _state.value
+                if (current.episodes.any { it.id == id }) {
+                    store.recordCategory(id, current.category.id)
+                }
+            }
+        }
     }
 
     /**
@@ -332,9 +378,25 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun restoreListPosition() {
         val saved = store.listPosition()
-        if (saved.year == 0) return
-        // 自动续播会把列表定位到正在播的那期，这里不再重复跳
-        if (shouldAutoResume(store.autoResume.value, store.lastId.value?.let(store::get))) return
+
+        // 「上次在听的那一期」优先于「上次浏览到的位置」：用户关心的是接着听那期，
+        // 而不是上次翻到了哪个分类。听完的不算（那时尊重浏览位置）。
+        val lastId = store.lastId.value
+        if (lastId != null && store.get(lastId)?.canResume == true) {
+            ensureCategoryKnown(lastId)
+            moveListToEpisode(lastId)
+            return
+        }
+        // 自动续播会自己把列表定位到正在播的那期（含分类），这里让路；
+        // 但服务里本来就放着（用户只是切后台再回来）时 resumeOnLaunch 走「继续」分支、
+        // 不碰列表，所以启动这一下替它定位一次 —— 只在启动时做一次，之后用户自己切分类不会被拽回来
+        if (shouldAutoResume(store.autoResume.value, store.lastId.value?.let(store::get))) {
+            val playing = connection.mediaId.value?.toLongOrNull() ?: store.lastId.value
+            if (playing != null) moveListToEpisode(playing)
+            return
+        }
+        // 分类和年月是两件事：只切过分类、没做年月筛选的用户，也要回到那个分类
+        if (saved.year == 0 && saved.categoryId == 0) return
         // 等首屏加载结束，否则会被 jumpToDate 里的 loadJob.cancel 打断
         state.first { !it.initialLoading }
         if (saved.categoryId != 0 && saved.categoryId != _state.value.category.id) {
@@ -343,8 +405,37 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                 ?.let { switchCategory(it) }
             state.first { !it.initialLoading }
         }
+        if (saved.year == 0) {
+            // 没做年月筛选：退一步把列表滚到上次听的那一期（只定位，不自动播放）。
+            // 若那期不属于当前分类就不滚，否则会把刚恢复的分类又切走。
+            val last = store.lastId.value
+            val lastCategory = last?.let { store.get(it)?.categoryId } ?: 0
+            if (last != null &&
+                shouldJumpToLastPlayed(saved.year, lastCategory, _state.value.category.id)
+            ) {
+                moveListToEpisode(last)
+            }
+            return
+        }
         val jump = jumpToDate(saved.year, saved.month)
         if (jump != null) jump.join() else state.first { !it.jumping }
+    }
+
+    /**
+     * 旧版本留下的播放记录里没有分类信息。去各分类第 1 页找这一期 —— 找到就**永久记下**，
+     * 下次启动直接命中，不再联网。
+     *
+     * 代价：最多 7 个请求，受全局节流（≤2 请求/秒）约束，且只在「第一次遇到这条旧记录」时发生。
+     */
+    private suspend fun ensureCategoryKnown(id: Long) {
+        if ((store.get(id)?.categoryId ?: 0) != 0) return
+        for (category in categoriesToProbe(store.separateWow.value)) {
+            val page = runCatching { repo.loadPage(1, category.id) }.getOrNull() ?: continue
+            if (page.episodes.any { it.id == id }) {
+                store.recordCategory(id, category.id)
+                return
+            }
+        }
     }
 
     private fun checkNewEpisodesOnLaunch() {
@@ -1196,6 +1287,8 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
     fun playEpisode(position: Int) {
         val s = _state.value
         if (position !in s.episodes.indices) return
+        // 记下「这期是从哪个分类播的」，续播时列表才知道该切到哪儿
+        store.recordCategory(s.episodes[position].id, s.category.id)
         connection.playQueue(upwardQueue(s.episodes, position), 0)
     }
 
@@ -1242,24 +1335,38 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                     scrollToId = id
                 )
             }
+            // 已经在同一时段：顺手把更新的一页也预取上，免得上滑看新集还要先拉一次
+            loadPreviousPage()
             return
         }
         viewModelScope.launch {
             // 主归档的节目不在当前分类时先切回对应栏目，
             // 否则 jumpToDate 会在错的分类里找，最后只报一句「没有找到」
             val separateWow = store.separateWow.value
-            val targetCategory = if (separateWow && episode.isWow()) {
-                Category.WOW
-            } else {
-                Category.ALL.first()
-            }
-            val shouldSwitch = inIndex != null ||
+            // 优先信「播放时记下的分类」：这正是《每周一车》续播却落到粤语节目列表的根因
+            val recorded = store.get(episode.id)?.categoryId ?: 0
+            val targetCategory = categoryForEpisode(
+                recordedCategoryId = recorded,
+                isWow = episode.isWow(),
+                separateWow = separateWow
+            )
+            val shouldSwitch = inIndex != null || recorded != 0 ||
                 (inList == null && separateWow && episode.isWow())
             if (shouldSwitch && _state.value.category.id != targetCategory.id) {
                 switchCategory(targetCategory)
                 state.first { !it.initialLoading }
             }
-            jumpToDate(episode.year, episode.month, scrollToId = id)
+            jumpToDate(episode.year, episode.month, scrollToId = id)?.join()
+            // 定位到某一期之后，默认把「上一页」（更新的一页）也装进来。
+            // 否则用户想接着看更新的节目时，列表头上没有内容，得手动再拉一次才加载。
+            // startPage <= 1（当前就在最新页）时 loadPreviousPage 自己会直接返回，不会多发请求。
+            // 上下两侧都预取：定位落在中间，用户往哪边划都该立刻有内容
+            loadPreviousPage()
+            loadNextPage()
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(2500)
+                val now = _state.value
+            }
         }
     }
 

@@ -43,6 +43,41 @@ fun List<Episode>.filterForCategory(categoryId: Int, separateWow: Boolean): List
     else -> this
 }
 
+/**
+ * 「这一期该去哪个分类的列表里找」。
+ *
+ * [recordedCategoryId] 是播放时记下的分类（`Progress.categoryId`），0 表示不知道
+ * —— 例如从搜索或历史进来，没有列表上下文。
+ *
+ * 之前的实现是硬编码「除了哇，一律当粤语节目」，于是续播一期《每周一车》会把列表切到
+ * 粤语节目、再按日期到那里找，永远找不到。**优先信记录，再回落旧规则。**
+ */
+/**
+ * 启动时要不要把列表滚到「上次听的那一期」。
+ *
+ * 三个条件缺一不可：没有年月筛选（有筛选时那份浏览位置优先）、
+ * 那期的分类是已知的、且它正好是当前显示的分类 —— 否则一滚就会把刚恢复的分类又切走。
+ */
+fun shouldJumpToLastPlayed(savedYear: Int, lastPlayedCategoryId: Int, currentCategoryId: Int): Boolean {
+    if (savedYear != 0) return false
+    if (lastPlayedCategoryId == 0) return false
+    return lastPlayedCategoryId == currentCategoryId
+}
+
+/** 反查「这一期属于哪个分类」时要逐个试的分类（排除「全部节目」和虚拟的哇分类）。 */
+fun categoriesToProbe(separateWow: Boolean): List<Category> =
+    Category.visible(separateWow).filter { it.id != 0 && it.id != Category.WOW_ID }
+
+fun categoryForEpisode(recordedCategoryId: Int, isWow: Boolean, separateWow: Boolean): Category {
+    // 分离时哇节目只存在于哇分类，记录里是什么都不重要
+    if (separateWow && isWow) return Category.WOW
+    // 「全部节目」和「未知」都不是可以用来定位的分类，回落到粤语节目
+    if (recordedCategoryId != 0 && recordedCategoryId != Category.WOW_ID) {
+        Category.visible(separateWow).firstOrNull { it.id == recordedCategoryId }?.let { return it }
+    }
+    return Category.ALL.first()
+}
+
 fun List<Episode>.prependNewEpisodes(
     latest: List<Episode>,
     filterYear: Int = 0,
@@ -116,7 +151,14 @@ data class Progress(
     val done: Boolean,
     val title: String,
     val date: String,
-    val updatedAt: Long
+    val updatedAt: Long,
+    /**
+     * 这一期是从哪个分类的列表里播的（`Category.id`）；0 表示不知道
+     * （从搜索/历史进来没有列表上下文）。
+     *
+     * 用来在续播时把列表切到正确的分类 —— 否则《每周一车》的节目会被拿去粤语节目里找。
+     */
+    val categoryId: Int = 0
 )
 
 /**

@@ -115,6 +115,8 @@ fun AppScreen(
     val immersive by viewModel.immersive.collectAsStateWithLifecycle()
     val autoResume by viewModel.autoResume.collectAsStateWithLifecycle()
     val checkNewOnLaunch by viewModel.checkNewOnLaunch.collectAsStateWithLifecycle()
+    val headUnitCardEnabled by viewModel.headUnitCardEnabled.collectAsStateWithLifecycle()
+    val headUnitCardStatus by viewModel.headUnitCardStatus.collectAsStateWithLifecycle()
     val autoDownload by viewModel.autoDownload.collectAsStateWithLifecycle()
     val autoDownloadCategory by viewModel.autoDownloadCategory.collectAsStateWithLifecycle()
     val separateWow by viewModel.separateWow.collectAsStateWithLifecycle()
@@ -608,6 +610,11 @@ fun AppScreen(
             onAutoResumeChange = viewModel::setAutoResume,
             checkNewOnLaunch = checkNewOnLaunch,
             onCheckNewOnLaunchChange = viewModel::setCheckNewOnLaunch,
+            headUnitCardAvailable = viewModel.isDiLinkHeadUnit,
+            headUnitCardEnabled = headUnitCardEnabled,
+            headUnitCardStatus = headUnitCardStatus,
+            onHeadUnitCardChange = viewModel::setHeadUnitCard,
+            onHeadUnitCardRetry = viewModel::retryHeadUnitCardAuthorize,
             autoDownload = autoDownload,
             onAutoDownloadChange = viewModel::setAutoDownload,
             autoDownloadCategoryId = autoDownloadCategory,

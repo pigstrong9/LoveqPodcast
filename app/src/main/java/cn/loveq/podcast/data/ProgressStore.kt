@@ -75,7 +75,13 @@ class ProgressStore(context: Context) {
      * 默认关：这是「一打开应用就出声」的行为，车机上每次点火都会占用音响，
      * 得用户明确点头。判断逻辑见 [shouldAutoResume]。
      */
-    private val _autoResume = MutableStateFlow(prefs.getBoolean(KEY_AUTO_RESUME, false))
+    /**
+     * 启动自动续播，**默认开**（2026-12 用户要求「默认播放上次播放的节目」）。
+     *
+     * 这里用的是「键不存在才用新默认值」：老用户如果明确关过这个开关，键里是 false，
+     * 不会被这次改默认值重新打开 —— 改默认不该覆盖用户的显式选择。
+     */
+    private val _autoResume = MutableStateFlow(prefs.getBoolean(KEY_AUTO_RESUME, AUTO_RESUME_DEFAULT))
     val autoResume: StateFlow<Boolean> = _autoResume
 
     fun setAutoResume(on: Boolean) {
@@ -202,7 +208,8 @@ class ProgressStore(context: Context) {
                         done = done,
                         title = metaJson?.optString("title") ?: "",
                         date = metaJson?.optString("date") ?: "",
-                        updatedAt = prefs.getLong(KEY_TIME + id, 0L)
+                        updatedAt = prefs.getLong(KEY_TIME + id, 0L),
+                        categoryId = prefs.getInt(KEY_CAT + id, 0)
                     )
                 }
                 key == KEY_LAST -> lastId = (value as? Long)
@@ -234,7 +241,8 @@ class ProgressStore(context: Context) {
                 .putString(KEY_META + id, JSONObject().put("title", title).put("date", date).toString())
                 .putLong(KEY_LAST, id)
         )
-        _progressMap.value = _progressMap.value + (id to Progress(id, pos, dur, done, title, date, now))
+        _progressMap.value = _progressMap.value +
+            (id to Progress(id, pos, dur, done, title, date, now, categoryIdOf(id)))
         _lastId.value = id
         pruneIfNeeded()
     }
@@ -253,7 +261,8 @@ class ProgressStore(context: Context) {
                 .putString(KEY_META + id, JSONObject().put("title", title).put("date", date).toString())
                 .putLong(KEY_LAST, id)
         )
-        _progressMap.value = _progressMap.value + (id to Progress(id, dur, dur, true, title, date, now))
+        _progressMap.value = _progressMap.value +
+            (id to Progress(id, dur, dur, true, title, date, now, categoryIdOf(id)))
         _lastId.value = id
         pruneIfNeeded()
     }
@@ -279,6 +288,7 @@ class ProgressStore(context: Context) {
                 .remove(KEY_DONE + id)
                 .remove(KEY_META + id)
                 .remove(KEY_TIME + id)
+                .remove(KEY_CAT + id)
             durations.remove(id)
         }
         persist(editor)
@@ -291,6 +301,24 @@ class ProgressStore(context: Context) {
     }
 
     fun get(id: Long): Progress? = _progressMap.value[id]
+
+    private fun categoryIdOf(id: Long): Int = _progressMap.value[id]?.categoryId ?: 0
+
+    /**
+     * 记下「这一期是从哪个分类的列表里播的」。
+     *
+     * 续播/看历史时靠它把列表切回正确分类。传 0（不知道，例如从搜索进来）直接忽略 ——
+     * 不要用「不知道」覆盖掉之前已经记对的值。
+     */
+    @Synchronized
+    fun recordCategory(id: Long, categoryId: Int) {
+        if (categoryId == 0) return
+        if (categoryIdOf(id) == categoryId) return
+        persist(prefs.edit().putInt(KEY_CAT + id, categoryId))
+        _progressMap.value = _progressMap.value.mapValues { (key, value) ->
+            if (key == id) value.copy(categoryId = categoryId) else value
+        }
+    }
 
     var speed: Float
         get() = prefs.getFloat(KEY_SPEED, 1.0f)
@@ -323,11 +351,15 @@ class ProgressStore(context: Context) {
         const val KEY_DONE = "done_"
         const val KEY_META = "meta_"
         const val KEY_TIME = "time_"
+        const val KEY_CAT = "cat_"
         const val KEY_LAST = "last_id"
         const val KEY_SPEED = "speed"
         const val KEY_BOOST = "boost"
         const val KEY_IMMERSIVE = "immersive"
         const val KEY_AUTO_RESUME = "auto_resume"
+
+        /** 没设置过时的默认值：启动就接着上次那期播 */
+        const val AUTO_RESUME_DEFAULT = true
         const val KEY_CHECK_NEW_ON_LAUNCH = "check_new_on_launch"
         const val KEY_AUTO_DOWNLOAD = "auto_download"
         const val KEY_AUTO_DOWNLOAD_CATEGORY = "auto_download_category"

@@ -71,7 +71,7 @@ import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SettingsInputComposite
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,6 +81,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.loveq.podcast.cluster.HeadUnitCard
 import cn.loveq.podcast.data.Category
 import cn.loveq.podcast.data.DownloadManager
 import cn.loveq.podcast.data.ThemeMode
@@ -240,6 +241,13 @@ internal fun SettingsDialog(
     onAutoResumeChange: (Boolean) -> Unit,
     checkNewOnLaunch: Boolean,
     onCheckNewOnLaunchChange: (Boolean) -> Unit,
+    /** 车机仪表盘显示「正在播放」：只有识别到 DiLink 车机才显示这一节 */
+    headUnitCardAvailable: Boolean,
+    headUnitCardEnabled: Boolean,
+    headUnitCardStatus: HeadUnitCard.Status,
+    onHeadUnitCardChange: (Boolean) -> Unit,
+    /** 车机重启后授权失效时的补救入口 */
+    onHeadUnitCardRetry: () -> Unit,
     /** 启动时自动缓存「当前期 → 最新」之间未缓存的节目 */
     autoDownload: Boolean,
     onAutoDownloadChange: (Boolean) -> Unit,
@@ -476,6 +484,39 @@ internal fun SettingsDialog(
                                         onClick = { onSkipBlankMinutes(minutes) },
                                         modifier = Modifier.weight(1f)
                                     )
+                                }
+                            }
+                        }
+                    }
+
+                    // ---- 车机仪表盘（仅在比亚迪 DiLink 车机上出现）----
+                    if (headUnitCardAvailable) SettingsGroup("车机仪表盘") {
+                        SwitchRow(
+                            title = "同步到仪表盘",
+                            subtitle = "打开后把正在播放的节目同步到车机仪表盘；打开时会在车机上申请一次调试授权。",
+                            checked = headUnitCardEnabled,
+                            onChange = onHeadUnitCardChange,
+                            icon = Icons.Filled.SettingsInputComposite
+                        )
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(
+                                "状态：${headUnitCardStatus.label}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (headUnitCardStatus.warn) AppColors.Red else AppColors.Muted
+                            )
+                            // 只有出问题时才露出补救按钮，正常情况下界面上就一行状态
+                            if (headUnitCardStatus.warn) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "需要车机开启「网络 ADB」。重启车机后若失效，点下面重试即可。",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AppColors.Muted
+                                )
+                                TextButton(
+                                    onClick = onHeadUnitCardRetry,
+                                    enabled = headUnitCardEnabled
+                                ) {
+                                    Text("重新授权", color = AppColors.Red, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

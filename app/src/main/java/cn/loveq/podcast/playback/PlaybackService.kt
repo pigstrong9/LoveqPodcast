@@ -538,6 +538,22 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
+    /**
+     * 把当前这一期的标题/播放状态交给仪表卡（开关关闭时那边直接返回，不产生任何开销）。
+     *
+     * 只在换集、播放/暂停、播放状态变化时调用；进度变化不调 —— 仪表卡上只有一行字，
+     * 每 500ms 写一次会把车机刷屏（那边还有去重与 5 秒最小间隔兜底）。
+     */
+    private fun syncHeadUnitCard(playingOverride: Boolean? = null) {
+        val metadata = player.currentMediaItem?.mediaMetadata
+        app.headUnitCard.publish(
+            title = metadata?.title?.toString(),
+            // 播放服务里 artist 一栏放的就是节目名（见 episodeMetadata）
+            artist = metadata?.artist?.toString(),
+            playing = playingOverride ?: player.isPlaying
+        )
+    }
+
     private val playerListener = object : Player.Listener {
         /**
          * 系统通知栏/车机的切集按钮会直接切换队列项，此时条目还没解析出音频地址，
@@ -561,6 +577,7 @@ class PlaybackService : MediaSessionService() {
             }
             currentTitle = mediaItem?.mediaMetadata?.title?.toString() ?: episode.title
             app.queueStore.save(queue, index)
+            syncHeadUnitCard()
             if (mediaItem?.localConfiguration?.uri?.toString() == PLACEHOLDER_URI &&
                 resolvingIndex != index
             ) {
@@ -598,6 +615,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            syncHeadUnitCard()
             if (playbackState == Player.STATE_READY) {
                 // 能正常出声音说明直链和网络都恢复了，两类重试计数归零
                 urlRetries = 0
@@ -657,6 +675,7 @@ class PlaybackService : MediaSessionService() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) finishingCurrent = false
             if (!isPlaying) saveProgress()
+            syncHeadUnitCard(playingOverride = isPlaying)
         }
     }
 
@@ -671,6 +690,8 @@ class PlaybackService : MediaSessionService() {
         saveProgress()
         retryJob?.cancel()
         stopNetworkWatch()
+        // 播放服务没了就不该在仪表上留一行「正在播放」
+        app.headUnitCard.clear()
         scope.cancel()
         mediaSession?.run {
             player.release()

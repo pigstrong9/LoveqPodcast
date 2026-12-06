@@ -1,0 +1,126 @@
+name: Release
+
+# 打 tag（v*）就自动：跑单测 → 用正式密钥打 release 包 → 建 GitHub Release 并挂资产。
+# 也可以在 Actions 页面手动触发（workflow_dispatch），填要发布的 tag。
+#
+# 需要的仓库 Secrets（Settings → Secrets and variables → Actions）：
+#   KEYSTORE_BASE64     loveq-release.jks 的 base64（`base64 -i loveq-release.jks | pbcopy`）
+#   KEYSTORE_PASSWORD   签名库密码
+#   KEY_ALIAS           keyAlias（本项目是 loveq）
+#   KEY_PASSWORD        该别名对应的密码
+#
+# ⚠️ 谁能 push 这个仓库，谁就能改这个 workflow 把密钥打出来。账号务必开 2FA，
+#    不要给协作者 write 权限；下面所有 action 都 pin 到 commit SHA，不用浮动的 v4。
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（例如 v2.3.0），必须与 build.gradle.kts 的 versionName 一致'
+        required: true
+
+permissions:
+  contents: write   # 建 Release / 传资产
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+
+      # actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      # 密钥缺失时必须立刻失败：build.gradle.kts 在拿不到 keystore.properties 时会
+      # 悄悄退回 debug 签名，而那种包会让老用户的应用内升级「闸②」永远失败。
+      - name: 检查签名密钥是否存在
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::error::缺少 KEYSTORE_BASE64；没有正式签名就不出包（debug 签名会让应用内升级失效）"
+            exit 1
+          fi
+
+      - name: 还原 keystore.properties
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > release.jks
+          cat > keystore.properties <<EOF
+          storeFile=release.jks
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          # 只回显键名，不打印任何密码
+          cut -d= -f1 keystore.properties
+
+      - name: 校验 tag 与 versionName 一致
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="$(grep -m1 'versionName = ' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')"
+          CODE="$(grep -m1 'versionCode = ' app/build.gradle.kts | sed -E 's/[^0-9]//g')"
+          echo "tag=$TAG versionName=$VERSION versionCode=$CODE"
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::tag 与 versionName 不一致：tag=$TAG，期望 v$VERSION（App 靠 tag 解析版本，写错会白下载）"
+            exit 1
+          fi
+          {
+            echo "VERSION=$VERSION"
+            echo "TAG=$TAG"
+          } >> "$GITHUB_ENV"
+
+      - name: 单元测试
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
+
+      - name: 打包 release
+        run: ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      - name: 核对签名证书
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs "$APK" | grep -i "SHA-256" || true
+          echo "资产大小：$(stat -c%s "$APK") 字节"
+
+      - name: 建 Release 并上传 APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK="LoveqPodcast-v${VERSION}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          gh release create "$TAG" "$APK" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --generate-notes
+
+      - name: 清理签名材料
+        if: always()
+        run: rm -f release.jks keystore.properties

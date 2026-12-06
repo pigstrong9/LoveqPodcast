@@ -11,6 +11,13 @@
          本应用侧载自用、不上架，不涉及 Play 商店对该权限的审查。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Android 11+ 的包可见性：不声明就查不到 com.byd.carsettings，
+         仪表盘那一节在车机上会永远不显示（DiLink 4 是 Android 10 不受影响，
+         但新固件是 11+，先声明好） -->
+    <queries>
+        <package android:name="com.byd.carsettings" />
+    </queries>
+
     <application
         android:name=".LoveqApp"
         android:allowBackup="true"
