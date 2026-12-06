@@ -94,6 +94,20 @@ jobs:
             echo "TAG=$TAG"
           } >> "$GITHUB_ENV"
 
+      - name: 从 CHANGELOG 取发布说明
+        run: |
+          set -euo pipefail
+          HEADING="$(grep -m1 "^## v${VERSION}" CHANGELOG.md || true)"
+          if [ -z "$HEADING" ]; then
+            echo "::error::CHANGELOG.md 里找不到 v${VERSION} 一节；先补更新日志再发版"
+            exit 1
+          fi
+          # 标题沿用已有格式：「v2.3.0 - 一句话说明」
+          echo "TITLE=${HEADING#\#\# }" >> "$GITHUB_ENV"
+          # 正文取该小节到下一个 ## 之间的内容
+          awk -v ver="v${VERSION}" 'index($0,"## "ver)==1 {p=1;next} /^## /{p=0} p' CHANGELOG.md > release-notes.md
+          echo "发布说明行数：$(wc -l < release-notes.md)"
+
       - name: 单元测试
         run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
 
@@ -118,8 +132,8 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$APK"
           gh release create "$TAG" "$APK" \
             --target "$GITHUB_SHA" \
-            --title "$TAG" \
-            --generate-notes
+            --title "$TITLE" \
+            --notes-file release-notes.md
 
       - name: 清理签名材料
         if: always()
