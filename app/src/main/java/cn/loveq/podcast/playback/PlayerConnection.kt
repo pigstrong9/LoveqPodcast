@@ -58,8 +58,6 @@ class PlayerConnection(context: Context) {
     val durationMs = MutableStateFlow(0L)
     val speed = MutableStateFlow(1.0f)
     val nowTitle = MutableStateFlow<String?>(null)
-    /** 通知栏「艺术家」一栏放的是节目名，仪表卡要拿它拼成「单集标题 — 节目名」 */
-    val nowArtist = MutableStateFlow<String?>(null)
     val nowDate = MutableStateFlow<String?>(null)
 
     /** 与服务连上、并且已同步过一次状态（[refreshStaticState]）。只给 [resumeOnLaunch] 用，不外露 */
@@ -222,7 +220,6 @@ class PlayerConnection(context: Context) {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             mediaId.value = mediaItem?.mediaId
             nowTitle.value = mediaItem?.mediaMetadata?.title?.toString()
-            nowArtist.value = mediaItem?.mediaMetadata?.artist?.toString()
             // 日期放在 albumTitle（通知栏的「艺术家」一栏被节目名占用了）
             nowDate.value = mediaItem?.mediaMetadata?.albumTitle?.toString()
             positionMs.value = 0
@@ -250,7 +247,6 @@ class PlayerConnection(context: Context) {
         syncPosition()
         c.currentMediaItem?.let { item ->
             nowTitle.value = item.mediaMetadata.title?.toString()
-            nowArtist.value = item.mediaMetadata.artist?.toString()
             nowDate.value = item.mediaMetadata.albumTitle?.toString()
         }
     }

@@ -38,11 +38,15 @@ internal object ClusterCard {
         data class Rejected(val reason: String) : Result
     }
 
-    /** 卡片上那行字：「单集标题 — 节目名」；标题为空表示没有在听。 */
-    fun line(title: String?, artist: String?): String? {
+    /**
+     * 卡片上那行字：「单集标题 — 2026.10.12」；标题为空表示没有在听。
+     *
+     * 中间放**日期**而不是节目名：节目名是固定的（一些事一些情），日期才能区分每期。
+     */
+    fun line(title: String?, subtitle: String?): String? {
         val name = title?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val by = artist?.trim()?.takeIf { it.isNotEmpty() }
-        return if (by == null) name else "$name$SEPARATOR$by"
+        val extra = subtitle?.trim()?.takeIf { it.isNotEmpty() }
+        return if (extra == null) name else "$name$SEPARATOR$extra"
     }
 
     /** 按 [maxBytes] 截断，且绝不切在代理对中间；截断时补省略号。 */
@@ -83,8 +87,8 @@ internal object ClusterCard {
     }
 
     /** 该写什么；[playing] 只影响状态，不影响是否有内容。 */
-    fun next(title: String?, artist: String?, playing: Boolean): Write? {
-        val text = line(title, artist) ?: return Write(BLANK_TEXT, State.Stopped)
+    fun next(title: String?, subtitle: String?, playing: Boolean): Write? {
+        val text = line(title, subtitle) ?: return Write(BLANK_TEXT, State.Stopped)
         return Write(text, if (playing) State.Playing else State.Paused)
     }
 
@@ -94,8 +98,8 @@ internal object ClusterCard {
      * 用在「刚打开开关、授权成功」这一刻：用户可能还没开始听，此时往仪表上写一行空白
      * 没有意义，留个空白卡还容易让人以为坏了。
      */
-    fun nextIfPlaying(title: String?, artist: String?, playing: Boolean): Write? =
-        next(title, artist, playing)?.takeIf { it.state != State.Stopped }
+    fun nextIfPlaying(title: String?, subtitle: String?, playing: Boolean): Write? =
+        next(title, subtitle, playing)?.takeIf { it.state != State.Stopped }
 
     /** 内容没变不写；间隔不足也不写。 */
     fun shouldWrite(previous: Write?, previousAtMs: Long, next: Write?, nowMs: Long): Boolean {

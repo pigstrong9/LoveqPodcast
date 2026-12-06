@@ -191,7 +191,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
         if (on) {
             loveqApp.headUnitCard.publish(
                 title = connection.nowTitle.value,
-                artist = connection.nowArtist.value,
+                date = connection.nowDate.value,
                 playing = connection.isPlaying.value
             )
         }

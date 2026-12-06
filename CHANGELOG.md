@@ -1,5 +1,34 @@
 # 更新日志
 
+## v2.3.2 - 修复仪表盘同步：闪退与 ADB 认证失败
+
+### 修复
+
+- **打开「同步到仪表盘」后应用反复闪退**（DiLink 4 / Android 10 实车确认）：
+  `AdbKeys` 里用了 `BigInteger.TWO` 求 R² mod n。该常量是 Java 9 / **Android API 31** 才有的，
+  API 29 上抛 `NoSuchFieldError`，在后台线程无人接住 → 整个进程崩掉；因为开关是持久化的，
+  每次播放状态变化都会重试，表现为一直闪退。改用 `BigInteger.valueOf(2)`。
+- **ADB 认证永远失败，仪表卡从不更新**（实车日志：adbd 已 `adb client authorized`，我们却一直超时）：
+  签名用的是 `Cipher("RSA/ECB/NoPadding")` 手工拼 PKCS#1 填充后私钥加密。
+  **Android 的 Conscrypt 不支持用私钥做 ENCRYPT_MODE**，JVM（SunJCE）上却是好的，
+  所以单测全绿、真机签名被 adbd 判为无效。改用标准 `Signature("NONEwithRSA")`
+  对 `SHA1 DigestInfo + token` 签名。
+- **交完公钥后的等待方式**：adbd 在多数固件上不会在原连接上补发 CNXN。
+  改为等不到就断开重连、并在授权窗口内持续重试（`allowPrompt=false` 的后台写入仍然绝不弹窗）。
+
+### 兜底与护栏
+
+- 后台线程整体 `runCatching`，密钥生成/握手异常一律降级成设置页的一行状态，不再崩进程
+- 新增 `ApiLevelGuardTest`：源码扫描，禁止使用高于 minSdk 24 的 JDK 字段/方法
+  （`BigInteger.TWO`、`java.util.Base64`、`List.of` 等），防止「JVM 能过、真机崩」复发
+- ADB 握手层新增「授权后必须重连」的单测断言（假 adbd 跨连接记住已授权钥匙）
+
+### 安装
+
+1. 下载 `LoveqPodcast-v2.3.2.apk`
+2. 覆盖安装即可，进度、离线缓存与历史记录保留
+3. 设置 →「车机仪表盘」→「同步到仪表盘」，打开后车机会弹一次「允许调试」，点允许
+
 ## v2.3.0 - 仪表盘同步、启动默认续播与分类定位
 
 ### 新功能

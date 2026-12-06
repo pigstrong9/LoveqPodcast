@@ -15,12 +15,11 @@ import java.net.Socket
 import kotlin.concurrent.thread
 
 /**
- * 对着一个「假 adbd」跑完整握手，而不是只测工具函数。
+ * 对着一个「假 adbd」跑完整握手。
  *
- * 这一层是整个功能里**最没法在车上试错**的部分：报文格式、认证顺序、流控回执，
- * 任何一处错了，用户看到的只是一句「连不上」，很难反推。
- * 所以这里用一个本地 ServerSocket 按 AOSP `adb/protocol.txt` 应答，把客户端行为钉死：
- * 认证顺序、OPEN 目标串、WRTE 回执、CLSE 收尾，全部可验证。
+ * 这一层最没法在车上试错：报文格式、认证顺序、**提交公钥后必须重连**，
+ * 任何一处错了用户只看到一句「连不上」。所以这里按 AOSP `adb/protocol.txt` 应答，
+ * 并且像真 adbd 一样**跨连接记住已授权的钥匙**。
  */
 class LocalAdbTest {
 
@@ -45,7 +44,7 @@ class LocalAdbTest {
             assertEquals("shell:echo hi\u0000", destination)
             "uid=2000(shell) gid=2000(shell)"
         }
-        val adb = LocalAdb(AdbKeys(temp.newFolder("k")), port = server.port)
+        val adb = LocalAdb(keyProviderOf(temp.newFolder("k")), port = server.port)
 
         assertEquals("uid=2000(shell) gid=2000(shell)", adb.shell("echo hi"))
     }
@@ -53,40 +52,55 @@ class LocalAdbTest {
     @Test
     fun `多段输出会拼起来`() {
         server.chunks = listOf("uid=2000", "(shell) ", "context=u:r:shell:s0")
-        val adb = LocalAdb(AdbKeys(temp.newFolder("k")), port = server.port)
+        val adb = LocalAdb(keyProviderOf(temp.newFolder("k")), port = server.port)
 
         assertEquals("uid=2000(shell) context=u:r:shell:s0", adb.shell("id"))
     }
 
     @Test
-    fun `未授权时先发公钥，等用户点允许`() {
+    fun `未授权时先交公钥，重连后签名才通过`() {
         server.requireAuth = true
         server.onShell = { "ok" }
-        val adb = LocalAdb(AdbKeys(temp.newFolder("k")), port = server.port)
+        val adb = LocalAdb(keyProviderOf(temp.newFolder("k")), port = server.port)
 
         assertEquals("ok", adb.shell("id"))
-        assertTrue("应该发过公钥，否则车机不会弹授权框", server.sawPublicKey)
+        assertTrue("应该交过公钥，否则车机不会弹授权框", server.sawPublicKey)
         assertTrue("公钥应以 NUL 结尾", server.publicKeyEndsWithNul)
         assertTrue("弹窗里要显示用户名", server.publicKeyText.endsWith(" loveq@headunit"))
+        assertEquals("授权后必须重连，不能在同一连接上死等 CNXN", 2, server.connections)
     }
 
     @Test
-    fun `连着三次要 token 就判未授权`() {
-        server.authLoopForever = true
-        val adb = LocalAdb(AdbKeys(temp.newFolder("k")), port = server.port)
+    fun `后台写入不弹授权框，直接失败`() {
+        server.requireAuth = true
+        val adb = LocalAdb(keyProviderOf(temp.newFolder("k")), port = server.port)
 
         try {
-            adb.shell("id")
-            fail("应该抛未授权")
+            adb.shell("id", allowPrompt = false)
+            fail("未授权又不许弹框，应该直接失败")
         } catch (e: LocalAdb.Failure.Unauthorized) {
-            // 预期
+            assertTrue("自动播放时突然弹授权框会把用户吓一跳", !server.sawPublicKey)
+        }
+    }
+
+    @Test
+    fun `等授权超过时限就报超时`() {
+        server.requireAuth = true
+        server.neverAuthorize = true          // 用户一直不点「允许」
+        val adb = LocalAdb(keyProviderOf(temp.newFolder("k")), port = server.port)
+
+        try {
+            adb.shell("id", authTimeoutMs = 300)
+            fail("应该超时失败")
+        } catch (e: LocalAdb.Failure) {
+            assertTrue("应报等待授权超时：${e.message}", e.message!!.contains("授权"))
         }
     }
 
     @Test
     fun `端口不通给出连不上的明确错误`() {
-        val dead = ServerSocket(0).use { it.localPort }   // 立刻释放，端口没人监听
-        val adb = LocalAdb(AdbKeys(temp.newFolder("k")), port = dead)
+        val dead = ServerSocket(0).use { it.localPort }
+        val adb = LocalAdb(keyProviderOf(temp.newFolder("k")), port = dead)
 
         try {
             adb.shell("id")
@@ -99,34 +113,22 @@ class LocalAdbTest {
     @Test
     fun `对端一开口就断开时不会卡死`() {
         server.dropAfterConnect = true
-        val adb = LocalAdb(AdbKeys(temp.newFolder("k")), port = server.port)
+        val adb = LocalAdb(keyProviderOf(temp.newFolder("k")), port = server.port)
 
         try {
             adb.shell("id")
             fail("应该抛异常")
         } catch (e: LocalAdb.Failure) {
-            // 预期：具体是哪一类不重要，关键是快速失败而不是挂住
+            // 预期：具体哪一类不重要，关键是快速失败而不是挂住
         }
     }
 
-    @Test
-    fun `后台写入不会在车机上弹授权框`() {
-        server.requireAuth = true
-        server.onShell = { "ok" }
-        val adb = LocalAdb(AdbKeys(temp.newFolder("k")), port = server.port)
-
-        try {
-            adb.shell("id", allowPrompt = false)
-            fail("未授权又不许弹框，应该直接失败")
-        } catch (e: LocalAdb.Failure.Unauthorized) {
-            assertTrue(
-                "自动播放时突然弹授权框会把用户吓一跳",
-                !server.sawPublicKey
-            )
-        }
+    private fun keyProviderOf(dir: java.io.File): () -> AdbKeys.Keys {
+        val keys = AdbKeys(dir)
+        return { keys.keys() }
     }
 
-    /** 按 AOSP adb 协议应答的最小 adbd。 */
+    /** 按 AOSP adb 协议应答的最小 adbd，跨连接记住已授权的钥匙。 */
     private class FakeAdbd {
 
         private val socket = ServerSocket(0)
@@ -135,19 +137,34 @@ class LocalAdbTest {
         var onShell: (String) -> String = { "ok" }
         var chunks: List<String> = emptyList()
         var requireAuth = false
-        var authLoopForever = false
+        var neverAuthorize = false
         var dropAfterConnect = false
 
+        @Volatile
         var sawPublicKey = false
+        @Volatile
         var publicKeyEndsWithNul = false
+        @Volatile
         var publicKeyText = ""
+        @Volatile
+        var connections = 0
+
+        /** 真 adbd 把已授权的钥匙记在库里，下一次连接的签名就能过 */
+        @Volatile
+        private var authorized = false
 
         private var client: Socket? = null
 
         init {
             thread(isDaemon = true) {
                 runCatching {
-                    client = socket.accept().also { serve(it) }
+                    while (true) {
+                        val s = socket.accept()
+                        client = s
+                        connections++
+                        runCatching { serve(s) }
+                        runCatching { s.close() }
+                    }
                 }
             }
         }
@@ -158,41 +175,35 @@ class LocalAdbTest {
 
             if (dropAfterConnect) return
 
-            // 先收客户端的 CNXN
-            readFrame(input)
-            // 真实 adbd 要求认证时会主动发 AUTH(TOKEN)，已授权时直接回 CNXN
-            if (requireAuth || authLoopForever) {
-                send(output, AdbFrames.CMD_AUTH, AdbFrames.AUTH_TOKEN, 0, TOKEN)
-            } else {
+            readFrame(input) ?: return
+
+            if (!requireAuth) {
                 send(output, AdbFrames.CMD_CNXN, AdbFrames.VERSION, AdbFrames.MAX_DATA,
                     "device::features=cmd\u0000".toByteArray())
+            } else {
+                send(output, AdbFrames.CMD_AUTH, AdbFrames.AUTH_TOKEN, 0, TOKEN)
             }
 
             while (true) {
                 val frame = readFrame(input) ?: return
                 when (frame.command) {
                     AdbFrames.CMD_AUTH -> when (frame.arg0) {
-                        // 客户端签名了；车机不认识这把钥匙 → 再要一次 token，逼它交公钥
-                        AdbFrames.AUTH_SIGNATURE -> {
-                            if (requireAuth || authLoopForever) {
-                                send(output, AdbFrames.CMD_AUTH, AdbFrames.AUTH_TOKEN, 0, TOKEN)
-                            } else {
+                        AdbFrames.AUTH_SIGNATURE ->
+                            if (!requireAuth || authorized) {
                                 send(output, AdbFrames.CMD_CNXN, AdbFrames.VERSION,
                                     AdbFrames.MAX_DATA, "device::features=cmd\u0000".toByteArray())
+                            } else {
+                                // 不认识这把钥匙 → 再要一次 token
+                                send(output, AdbFrames.CMD_AUTH, AdbFrames.AUTH_TOKEN, 0, TOKEN)
                             }
-                        }
-                        // 客户端交了公钥：正常情况下用户在车机上点「允许」
                         AdbFrames.AUTH_RSA_PUBLIC -> {
                             sawPublicKey = true
                             publicKeyEndsWithNul = frame.payload.isNotEmpty() &&
                                 frame.payload.last() == 0.toByte()
                             publicKeyText = String(frame.payload, 0, (frame.payload.size - 1).coerceAtLeast(0))
-                            if (authLoopForever) {
-                                send(output, AdbFrames.CMD_AUTH, AdbFrames.AUTH_TOKEN, 0, TOKEN)
-                            } else {
-                                send(output, AdbFrames.CMD_CNXN, AdbFrames.VERSION,
-                                    AdbFrames.MAX_DATA, "device::features=cmd\u0000".toByteArray())
-                            }
+                            if (!neverAuthorize) authorized = true
+                            // 交完公钥客户端会断开；这里不再补发 CNXN（真 adbd 也不发）
+                            return
                         }
                     }
                     AdbFrames.CMD_OPEN -> {
@@ -204,7 +215,7 @@ class LocalAdbTest {
                         val parts = if (chunks.isEmpty()) listOf(onShell(destination)) else chunks
                         for (part in parts) {
                             send(output, AdbFrames.CMD_WRTE, remoteId, localId, part.toByteArray())
-                            readFrame(input)          // 等客户端回 OKAY
+                            readFrame(input)
                         }
                         send(output, AdbFrames.CMD_CLSE, remoteId, localId, ByteArray(0))
                         return

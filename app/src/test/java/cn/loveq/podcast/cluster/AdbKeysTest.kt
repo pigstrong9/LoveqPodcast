@@ -11,6 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.Signature
 import java.security.interfaces.RSAPublicKey
+import javax.crypto.Cipher
 
 /**
  * 车机 ADB 认的钥匙与签名格式。
@@ -82,16 +83,25 @@ class AdbKeysTest {
     }
 
     @Test
-    fun `签名是 adbd 认的 PKCS1 v1_5 SHA1 格式`() {
+    fun `签名是 adbd 认的 PKCS1 v1_5 格式`() {
         val keys = AdbKeys(temp.newFolder("adb5")).keys()
         val signature = keys.sign(TOKEN)
 
         assertEquals("2048 位钥匙的签名必须是 256 字节", 256, signature.size)
-        // 用标准 JCE 反向验签：能过就说明填充 + DigestInfo 完全正确
-        val verifier = Signature.getInstance("SHA1withRSA")
-        verifier.initVerify(keys.publicKey)
-        verifier.update(TOKEN)
-        assertTrue("签名格式不对，adbd 会拒绝并要求重新授权", verifier.verify(signature))
+
+        // adbd 用 RSA_verify(NID_sha1, token) 验签：解出来必须是
+        // PKCS#1 v1.5 结构里的 DigestInfo。这里用公钥解签名再逐字比对，
+        // 而不是用 SHA1withRSA 反验 —— 因为 adbd 的 token 本身就是待签摘要，
+        // 客户端**不再自己算一遍 SHA-1**（照 DiPlay 在 DiLink 4/5 上的做法）。
+        val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
+        cipher.init(Cipher.DECRYPT_MODE, keys.publicKey)
+        val digestInfo = cipher.doFinal(signature)
+
+        val expectedPrefix = byteArrayOf(
+            0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14
+        )
+        assertArrayEquals("DigestInfo 前缀不对，adbd 会拒绝", expectedPrefix, digestInfo.copyOfRange(0, 15))
+        assertArrayEquals("摘要内容应是 adbd 给的 token 原文", TOKEN, digestInfo.copyOfRange(15, 35))
     }
 
     @Test

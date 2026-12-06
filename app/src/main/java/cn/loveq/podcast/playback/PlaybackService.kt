@@ -548,8 +548,8 @@ class PlaybackService : MediaSessionService() {
         val metadata = player.currentMediaItem?.mediaMetadata
         app.headUnitCard.publish(
             title = metadata?.title?.toString(),
-            // 播放服务里 artist 一栏放的就是节目名（见 episodeMetadata）
-            artist = metadata?.artist?.toString(),
+            // 日期放在 albumTitle（见 episodeMetadata）；仪表卡上显示「标题 — 日期」
+            date = metadata?.albumTitle?.toString(),
             playing = playingOverride ?: player.isPlaying
         )
     }

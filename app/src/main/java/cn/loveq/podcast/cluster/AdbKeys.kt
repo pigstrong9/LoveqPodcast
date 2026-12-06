@@ -35,20 +35,18 @@ internal class AdbKeys(private val dir: File) {
 
         /** adbd 发来的 20 字节 token，用 PKCS#1 v1.5 + SHA1 签（即 `SHA1withRSA` 的等价手工构造）。 */
         fun sign(token: ByteArray): ByteArray {
-            val hash = MessageDigest.getInstance("SHA-1").digest(token)
-            val digestInfo = SHA1_DIGEST_INFO + hash
-            val blockSize = (publicKey as RSAPublicKey).modulus.bitLength() / 8
-            val padding = ByteArray(blockSize - 3 - digestInfo.size) { 0xFF.toByte() }
-
-            // 0x00 || 0x01 || 0xFF… || 0x00 || DigestInfo || hash
-            val block = ByteArray(2 + padding.size + 1 + digestInfo.size)
-            block[1] = 0x01
-            padding.copyInto(block, 2)
-            digestInfo.copyInto(block, 2 + padding.size + 1)
-
-            val cipher = Cipher.getInstance("RSA/ECB/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, privateKey)
-            return cipher.doFinal(block)
+            // 关键：用标准 Signature("NONEwithRSA")，输入是「SHA-1 DigestInfo + token」。
+            // adbd 发来的 token 本身就是它要的 20 字节 SHA-1，所以这里不再自己算哈希。
+            //
+            // 之前用 Cipher("RSA/ECB/NoPadding") 手工拼 PKCS#1 v1.5 再私钥加密：
+            // 在 JVM（SunJCE）上没问题、单测也过，但 **Android 的 Conscrypt 不支持
+            // 用私钥做 ENCRYPT_MODE**，产出的签名被 adbd 判为无效 —— DiLink 4 实车上
+            // 的表现就是「每次都要求重新授权」，永远等不到 CNXN（2026-12-06）。
+            val signature = java.security.Signature.getInstance("NONEwithRSA")
+            signature.initSign(privateKey)
+            signature.update(SHA1_DIGEST_INFO)
+            signature.update(token)
+            return signature.sign()
         }
 
         /** adb 公钥文本：`base64(blob) 用户名`。用户名会显示在车机的授权弹窗里。 */
@@ -125,7 +123,10 @@ internal class AdbKeys(private val dir: File) {
             val n0inv = n0.modInverse(r32).negate().mod(r32)
 
             var n = modulus
-            var rr = r.modPow(BigInteger.TWO, modulus)
+            // 注意：这里必须用 valueOf(2)，不能写 BigInteger.TWO —— 那个常量是
+            // Java 9 / Android API 31 才有的，在 DiLink 4（Android 10）上会抛
+            // NoSuchFieldError 把进程带走（2026-12-06 实车踩过）
+            var rr = r.modPow(BigInteger.valueOf(2), modulus)
             val nWords = IntArray(WORDS)
             val rrWords = IntArray(WORDS)
             for (i in 0 until WORDS) {

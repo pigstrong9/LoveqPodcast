@@ -22,10 +22,15 @@ import java.util.Random
  * 之所以必须走本机 ADB：比亚迪的 `BYDAutoInstrumentDevice` 会在**调用方**侧校验
  * BYD 权限，普通 App 一律被拒，而 autoservice 接受 shell 用户。
  *
- * 报文格式见 AOSP `adb/protocol.txt`：24 字节头（六个小端 32 位）+ 负载。
+ * 握手流程（2026-12-06 在 DiLink 4 上实测过两轮，踩了两个坑）：
+ * 1. 第一次 AUTH 只发**签名**；签名被拒说明车机还不认识这把钥匙。
+ * 2. 第二次 AUTH 发**公钥**，车机弹「允许调试」框。**发完公钥必须断开重连** ——
+ *    实测 adbd 不会在同一个连接上补发 CNXN，死等只会超时（真 adb 也是重连后才通）。
+ * 3. 重连后签名就能过，直接拿到 CNXN。
  */
 internal class LocalAdb(
-    private val keys: AdbKeys,
+    /** 只依赖「怎么拿到钥匙」，不关心钥匙存在哪 —— 便于测试替换成指定钥匙 */
+    private val keyProvider: () -> AdbKeys.Keys,
     private val host: String = "127.0.0.1",
     private val port: Int = 5555,
     private val connectTimeoutMs: Int = 3_000
@@ -37,13 +42,21 @@ internal class LocalAdb(
         class Unauthorized : Failure("车机未授权本应用调试：请在车机上点「允许」，再点「重试」")
     }
 
+    /** 一次连接尝试的结果。 */
+    private sealed interface Attempt {
+        class Done(val output: String) : Attempt
+        class Failed(val failure: Failure) : Attempt
+
+        /** 已把公钥交给车机，等用户点「允许」；需要断开重连再试。 */
+        data object Prompted : Attempt
+    }
+
     /**
      * 跑一条命令并返回全部输出。
      *
-     * @param readTimeoutMs 等输出的时间
-     * @param authTimeoutMs 等用户在**车机屏幕上**点「允许」的时间（这个动作只能人来点）
-     * @param allowPrompt 未授权时是否递公钥（会在车机上弹授权框）。后台自动写入必须传 false ——
-     *   否则用户正听着节目，车机屏幕突然弹一个调试授权框，很莫名
+     * @param readTimeoutMs 单次连接里等输出的时间
+     * @param authTimeoutMs 等用户在**车机屏幕上**点「允许」的总时间（这个动作只能人来点）
+     * @param allowPrompt 未授权时是否递公钥（会在车机上弹授权框）。后台自动写入必须传 false
      */
     fun shell(
         command: String,
@@ -51,7 +64,54 @@ internal class LocalAdb(
         authTimeoutMs: Int = 60_000,
         allowPrompt: Boolean = true
     ): String {
-        val keySet = keys.keys()
+        // 生成/读取密钥可能抛任何东西（缺算法、Provider 异常、老系统缺常量……），
+        // 这里必须收成 Failure：裸抛到调用方的线程上会直接崩掉整个进程。
+        val keySet = try {
+            keyProvider()
+        } catch (e: Throwable) {
+            throw Failure.Handshake("生成本机密钥失败：${e.javaClass.simpleName}")
+        }
+
+        val deadline = System.currentTimeMillis() + authTimeoutMs
+        var prompted = false
+        while (true) {
+            val attempt = try {
+                connect(keySet, command, readTimeoutMs, prompt = allowPrompt && !prompted)
+            } catch (e: Failure) {
+                throw e
+            } catch (e: IOException) {
+                throw Failure.Handshake(e.message ?: e.javaClass.simpleName)
+            }
+
+            when (attempt) {
+                is Attempt.Done -> return attempt.output
+                // 已经交过公钥：车机可能还没把钥匙写进 adb_keys，重连几次是正常的。
+                // 只要还在等待窗口内就继续试，别在第一次被拒时就把用户顶回去。
+                is Attempt.Failed ->
+                    if (prompted && allowPrompt && System.currentTimeMillis() < deadline) {
+                        runCatching { Thread.sleep(AUTH_RETRY_DELAY_MS) }
+                    } else {
+                        throw attempt.failure
+                    }
+                Attempt.Prompted -> {
+                    if (!allowPrompt) throw Failure.Unauthorized()
+                    prompted = true
+                    if (System.currentTimeMillis() >= deadline) {
+                        throw Failure.Handshake("等待车机授权超时（请在车机上点「允许」）")
+                    }
+                    // 给车机侧写入 adb_keys 与用户点「允许」留出时间，然后重连
+                    runCatching { Thread.sleep(AUTH_RETRY_DELAY_MS) }
+                }
+            }
+        }
+    }
+
+    private fun connect(
+        keySet: AdbKeys.Keys,
+        command: String,
+        readTimeoutMs: Int,
+        prompt: Boolean
+    ): Attempt {
         val socket = Socket()
         try {
             socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
@@ -67,7 +127,6 @@ internal class LocalAdb(
 
             val localId = Random().nextInt()
             var sentSignature = false
-            var sentPublicKey = false
             var remoteId = -1
             val collected = ByteArrayOutputStream()
 
@@ -78,9 +137,7 @@ internal class LocalAdb(
                 val frame = try {
                     read(input)
                 } catch (e: SocketTimeoutException) {
-                    throw Failure.Handshake(
-                        if (sentPublicKey) "等待车机授权超时（请在车机上点「允许」）" else "车机没有回话"
-                    )
+                    throw Failure.Handshake(if (prompt) "等待车机授权超时（请在车机上点「允许」）" else "车机没有回话")
                 } catch (e: EOFException) {
                     throw Failure.Handshake("车机断开了连接")
                 }
@@ -92,21 +149,19 @@ internal class LocalAdb(
 
                     AdbFrames.CMD_AUTH -> when (frame.arg0) {
                         AdbFrames.AUTH_TOKEN -> when {
-                            // 第一次：用私钥签 token，已授权过的车机直接放行
                             !sentSignature -> {
                                 send(output, AdbFrames.CMD_AUTH, AdbFrames.AUTH_SIGNATURE, 0,
                                     keySet.sign(frame.payload))
                                 sentSignature = true
                             }
-                            // 第二次：车机不认识这把钥匙 → 递公钥，车机弹授权框
-                            !sentPublicKey -> {
-                                if (!allowPrompt) throw Failure.Unauthorized()
+                            // 签名被拒 = 车机还不认识这把钥匙
+                            !prompt -> return Attempt.Failed(Failure.Unauthorized())
+                            else -> {
                                 val payload = keySet.publicKeyText().toByteArray() + 0.toByte()
-                                socket.soTimeout = authTimeoutMs
                                 send(output, AdbFrames.CMD_AUTH, AdbFrames.AUTH_RSA_PUBLIC, 0, payload)
-                                sentPublicKey = true
+                                // 关键：交接完就撤，不要在同一连接上等 CNXN（实测等不到）
+                                return Attempt.Prompted
                             }
-                            else -> throw Failure.Unauthorized()
                         }
                         else -> throw Failure.Handshake("未知的认证方式 ${frame.arg0}")
                     }
@@ -116,20 +171,15 @@ internal class LocalAdb(
 
                     AdbFrames.CMD_WRTE -> {
                         collected.write(frame.payload)
-                        // 每收到一段就回执，否则车机会停在那里等流控
                         val remote = if (remoteId >= 0) remoteId else frame.arg0
                         send(output, AdbFrames.CMD_OKAY, localId, remote, ByteArray(0))
                     }
 
-                    AdbFrames.CMD_CLSE -> return String(collected.toByteArray())
+                    AdbFrames.CMD_CLSE -> return Attempt.Done(String(collected.toByteArray()))
 
-                    else -> Unit   // 其它命令（如设备属性）与本功能无关，跳过
+                    else -> Unit   // 其它命令与本功能无关，跳过
                 }
             }
-        } catch (e: Failure) {
-            throw e
-        } catch (e: IOException) {
-            throw Failure.Handshake(e.message ?: e.javaClass.simpleName)
         } finally {
             runCatching { socket.close() }
         }
@@ -155,5 +205,6 @@ internal class LocalAdb(
     private companion object {
         const val HEADER_SIZE = 24
         const val MAX_PAYLOAD = 1 shl 20
+        const val AUTH_RETRY_DELAY_MS = 1_500L
     }
 }

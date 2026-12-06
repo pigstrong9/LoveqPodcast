@@ -34,18 +34,26 @@ class HeadUnitCard(private val context: Context) {
     val status: StateFlow<Status> = _status
 
     private val keys by lazy { AdbKeys(File(context.noBackupFilesDir, "adb-keys")) }
-    private val adb by lazy { LocalAdb(keys) }
+    private val adb by lazy { LocalAdb(keyProvider = { keys.keys() }) }
 
     /** 单线程：一次只跑一个 app_process，避免连播时几条命令撞在一起 */
     private val worker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "head-unit-card").apply { isDaemon = true }
+        // 兜住所有异常：这个线程上的任何漏网 Throwable 都会带走整个进程
+        // （2026-12-06 实车：AdbKeys 里的 NoSuchFieldError 就是隔着 catch 崩的）
+        Thread({
+            try {
+                runnable.run()
+            } catch (e: Throwable) {
+                android.util.Log.e(TAG, "head-unit-card 线程异常（已拦住，不崩进程）", e)
+            }
+        }, "head-unit-card").apply { isDaemon = true }
     }
 
     /** 最近一次收到的播放状态。即使开关关着也记下来 —— 用户在播放中途打开开关时要立刻同步 */
     @Volatile
     private var lastTrack: Track? = null
 
-    private data class Track(val title: String?, val artist: String?, val playing: Boolean)
+    private data class Track(val title: String?, val date: String?, val playing: Boolean)
 
     /** 仪表上现在是哪一行字；用来去重（内容没变就不重复写） */
     @Volatile
@@ -78,10 +86,10 @@ class HeadUnitCard(private val context: Context) {
     }
 
     /** 播放状态变化时调用；内容没变会被去重掉。 */
-    fun publish(title: String?, artist: String?, playing: Boolean) {
-        lastTrack = Track(title, artist, playing)
+    fun publish(title: String?, date: String?, playing: Boolean) {
+        lastTrack = Track(title, date, playing)
         if (!_enabled.value) return
-        val next = ClusterCard.next(title, artist, playing) ?: return
+        val next = ClusterCard.next(title, date, playing) ?: return
         val now = SystemClock.elapsedRealtime()
         if (!ClusterCard.shouldWrite(shown, shownAt, next, now)) return
         shown = next
@@ -99,9 +107,18 @@ class HeadUnitCard(private val context: Context) {
     /** 允许车机弹授权框、长等用户去点；成功后立刻同步当前这期。 */
     private fun authorizeThenSync() {
         val out = try {
-            adb.shell("id", readTimeoutMs = 20_000, authTimeoutMs = 90_000).trim()
+            android.util.Log.i(TAG, "adb: 连接 127.0.0.1:5555 并执行 id")
+            adb.shell("id", readTimeoutMs = 12_000, authTimeoutMs = 30_000).trim()
+                .also { android.util.Log.i(TAG, "adb: id 返回 ${it.take(80)}") }
         } catch (e: LocalAdb.Failure) {
+            android.util.Log.w(TAG, "adb 失败：${e.message}")
             _status.value = Status(e.message ?: "授权失败", warn = true)
+            return
+        } catch (e: Throwable) {
+            // 兜底：任何没预料到的异常都要变成一条可读状态，
+            // 否则状态会永远停在「正在申请车机调试授权…」（2026-12-06 实车遇到过）
+            android.util.Log.e(TAG, "授权流程异常", e)
+            _status.value = Status("内部错误：${e.javaClass.simpleName}", warn = true)
             return
         }
         // 拿到 shell 回执就说明已授权。**不把 uid=2000 当门槛** —— 真正能不能写由写入结果说了算，
@@ -116,7 +133,7 @@ class HeadUnitCard(private val context: Context) {
             _status.value = Status("已授权，播放节目即显示")
             return
         }
-        val next = ClusterCard.nextIfPlaying(track.title, track.artist, track.playing)
+        val next = ClusterCard.nextIfPlaying(track.title, track.date, track.playing)
         if (next == null) {
             _status.value = Status("已授权，播放节目即显示")
             return
@@ -138,14 +155,19 @@ class HeadUnitCard(private val context: Context) {
 
     private fun write(write: ClusterCard.Write, allowPrompt: Boolean) {
         val command = ClusterCardCommand.build(apkPath(), write)
+        android.util.Log.i(TAG, "write: ${if (write.isClearing) "清卡" else "text=${write.text.take(40)}"} state=${write.state.raw}")
         _status.value = Status("正在写入仪表…")
         val result = try {
             val output = adb.shell(command, allowPrompt = allowPrompt)
             ClusterCardResult.parse(output, withText = !write.isClearing)
         } catch (e: LocalAdb.Failure) {
             ClusterCard.Result.Rejected(e.message ?: "ADB 失败")
+        } catch (e: Throwable) {
+            // 任何没预料到的异常都只降级成一条状态，绝不让它冒到线程外
+            ClusterCard.Result.Rejected("内部错误：${e.javaClass.simpleName}")
         }
 
+        android.util.Log.i(TAG, "write 结果：$result")
         when (result) {
             is ClusterCard.Result.Accepted ->
                 _status.value = Status(
@@ -166,6 +188,7 @@ class HeadUnitCard(private val context: Context) {
     private fun apkPath(): String = context.applicationInfo.sourceDir
 
     private companion object {
+        const val TAG = "LoveqCluster"
         const val PREFS = "head_unit_card"
         const val KEY_ENABLED = "enabled"
     }
