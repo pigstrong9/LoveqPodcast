@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LoveqPodcast · 车机播客播放器</title>
-<meta name="description" content="《一些事一些情》第三方非官方播客客户端：只保留「听节目」这一件事。专为 BYD DiLink 4.0 车机设计，手机同样好用。无账号、无推送、不收集。">
+<meta name="description" content="《一些事一些情》第三方非官方播客客户端：只保留「听节目」这一件事。专为 BYD DiLink 4.0 车机设计，手机同样好用。无需登录即可收听，无推送、不收集。">
 <meta name="theme-color" content="#F6F3F7">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LoveqPodcast · 车机播客播放器">
@@ -138,7 +138,7 @@
   <div>
     <h1>车上的时间，<br>留给《一些事一些情》。</h1>
     <p class="lede">只保留「听节目」这一件事的第三方客户端。2003 年至今全部节目，一个不落。</p>
-    <p class="sub">专为 BYD DiLink 4.0 车机设计，手机、平板同样好用。无登录、无商城、无推送。</p>
+    <p class="sub">专为 BYD DiLink 4.0 车机设计，手机、平板同样好用。无需登录即可收听，无商城、无推送。</p>
     <div class="cta">
       <a class="btn btn-primary" id="dl-main" href="https://github.com/pigstrong9/LoveqPodcast/releases/latest">
         <span id="dl-label">下载 APK</span>
@@ -178,7 +178,7 @@
       <div class="card">
         <div class="ico">续</div>
         <h3>启动自动续播</h3>
-        <p>设置里打开后，上车点火、打开应用就接着上次那期继续播。默认关闭，不想要一上车就出声就别开。</p>
+        <p>打开应用就接着上次那期继续播，列表也会定位到那一期。不想一上车就出声，可在设置里关掉。</p>
       </div>
       <div class="card">
         <div class="ico">速</div>
@@ -194,6 +194,11 @@
         <div class="ico">播</div>
         <h3>后台播放与通知栏</h3>
         <p>切到导航、锁屏、接电话都不中断。通知栏能暂停、拖动进度，导航播报时自动让路。</p>
+      </div>
+      <div class="card">
+        <div class="ico">仪</div>
+        <h3>仪表盘同步</h3>
+        <p>正在播放的节目名与日期，同步到比亚迪仪表盘的原厂音乐卡上。设置里开启，只在识别到 DiLink 车机时出现。</p>
       </div>
       <div class="card">
         <div class="ico">全</div>
@@ -214,8 +219,9 @@
         <li><b>系统分屏</b>：DiLink 左右分屏取半幅时自动回退单栏，旋转、分屏不重载界面。</li>
         <li><b>车机可读</b>：字号整体放大一档，触控目标 ≥ 44dp，播放键 82dp，进度条热区 30dp。</li>
         <li><b>无 Google 服务依赖</b>：不依赖 Play、不依赖 Firebase，拷个 APK 装上就能用。</li>
-        <li><b>装包小</b>：R8 压缩后约 4.4 MB，车机存储不心疼。</li>
+        <li><b>装包小</b>：R8 压缩后约 4.5 MB，车机存储不心疼。</li>
         <li><b>来电、导航不打架</b>：音频焦点交给 Media3，播报结束自动恢复。</li>
+        <li><b>仪表盘同步</b>：节目名与日期推送到原厂仪表音乐卡（实验功能，需在车机上开「网络 ADB」并授权一次）。</li>
       </ul>
     </div>
   </div>
@@ -224,7 +230,7 @@
 <section>
   <div class="wrap">
     <h2>界面</h2>
-    <p class="kicker">暖灰画布、品牌红、固定深色播放面板，不跟随系统深色模式——保证车机上观感一致。</p>
+    <p class="kicker">暖灰画布、品牌红、固定深色播放面板。可跟随车机日夜模式，也能在设置里固定浅色或深色。</p>
     <div class="gallery">
       <figure><img src="screenshots/03-episode-list.jpg" alt="节目列表：按年份归档的节目卡片" loading="lazy" decoding="async" width="1200" height="2670"><figcaption>节目列表</figcaption></figure>
       <figure><img src="screenshots/02-player-fullscreen.jpg" alt="全屏播放：深色播放面板与主持人封面" loading="lazy" decoding="async" width="1200" height="2670"><figcaption>全屏播放</figcaption></figure>
@@ -268,7 +274,7 @@
       <span>LoveqPodcast · <a href="https://github.com/pigstrong9/LoveqPodcast">GitHub</a></span>
       <span><a href="https://github.com/pigstrong9/LoveqPodcast/blob/main/LICENSE">MIT 许可</a></span>
       <span>数据来自官网公开页面</span>
-      <span>无账号、无推送、不向第三方发送数据</span>
+      <span>无需登录即可收听、无推送、不向第三方发送数据</span>
     </div>
   </div>
 </footer>
