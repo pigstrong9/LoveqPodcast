@@ -17,8 +17,12 @@ internal object ClusterCard {
     /** 车机对这张卡只收 255 字节 UTF-16LE 文本，超出即失败（不是截断显示）。 */
     const val MAX_TEXT_BYTES = 255
 
-    /** 两次写之间的最小间隔。app_process 起一次 JVM 几百毫秒，不能跟着进度回调刷。 */
-    const val MIN_GAP_MS = 5_000L
+    /**
+     * 两次「换内容」之间的最小间隔。写成 1.2 秒而不是 5 秒：
+     * 车机上每次写入本来就要 1–3 秒，5 秒的闸门会让「换集」明显发钝
+     * （用户实测：换下一集要等好几秒仪表才变）。突发连发由 600ms 合并窗口兜住。
+     */
+    const val MIN_GAP_MS = 1_200L
 
     /** 清卡用：一个空格 + stopped，原厂卡会留一行空白而不是残留上一集的名字。 */
     const val BLANK_TEXT = " "
@@ -101,12 +105,26 @@ internal object ClusterCard {
     fun nextIfPlaying(title: String?, subtitle: String?, playing: Boolean): Write? =
         next(title, subtitle, playing)?.takeIf { it.state != State.Stopped }
 
-    /** 内容没变不写；间隔不足也不写。 */
+    /**
+     * 内容没变不写；间隔不足也不写。**但「空白 ↔ 有内容」的切换例外**。
+     *
+     * 两个实车问题都出在这条规则上（2026-12-07）：
+     * · 启动瞬间队列还没恢复，会先推一次空内容；若真写下去，紧接着的真实标题就会被
+     *   5 秒最小间隔挡掉 —— 仪表上只剩一个音符、没有节目名，要等换集才补上。
+     *   所以「本来就没有内容」时干脆不写。
+     * · 反过来，从空白补成真实标题、或内容消失要清空，都必须立刻生效，
+     *   不能让最小间隔把它们按下去。
+     */
     fun shouldWrite(previous: Write?, previousAtMs: Long, next: Write?, nowMs: Long): Boolean {
         if (next == null) return false
         if (next == previous) return false
-        if (previous != null && nowMs - previousAtMs < MIN_GAP_MS) return false
-        return true
+        // 没有可清的内容：不写（省一次 app_process，也避免把真实标题挡在最小间隔外）
+        if (next.isClearing && previous == null) return false
+        // 跨越「空白 ↔ 有内容」的切换：立刻写，不受最小间隔限制
+        if (previous == null || previous.isClearing != next.isClearing) return true
+        // 同一条内容只是播放/暂停变了：用户正盯着它，也必须立刻写
+        if (previous.text == next.text && previous.state != next.state) return true
+        return nowMs - previousAtMs >= MIN_GAP_MS
     }
 }
 

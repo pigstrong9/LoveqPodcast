@@ -85,11 +85,15 @@ internal class LocalAdb(
 
             when (attempt) {
                 is Attempt.Done -> return attempt.output
-                // 已经交过公钥：车机可能还没把钥匙写进 adb_keys，重连几次是正常的。
-                // 只要还在等待窗口内就继续试，别在第一次被拒时就把用户顶回去。
+                // 已经交过公钥：车机可能还没把钥匙写进 adb_keys，也可能一时没回话。
+                // 只要还在等待窗口内就继续试，别在第一次被拒/超时时就把用户顶回去。
                 is Attempt.Failed ->
-                    if (prompted && allowPrompt && System.currentTimeMillis() < deadline) {
-                        runCatching { Thread.sleep(AUTH_RETRY_DELAY_MS) }
+                    if (prompted && allowPrompt) {
+                        if (System.currentTimeMillis() < deadline) {
+                            runCatching { Thread.sleep(AUTH_RETRY_DELAY_MS) }
+                        } else {
+                            throw Failure.Handshake("等待车机授权超时（请在车机上点「允许」）")
+                        }
                     } else {
                         throw attempt.failure
                     }
@@ -137,7 +141,9 @@ internal class LocalAdb(
                 val frame = try {
                     read(input)
                 } catch (e: SocketTimeoutException) {
-                    throw Failure.Handshake(if (prompt) "等待车机授权超时（请在车机上点「允许」）" else "车机没有回话")
+                    // 单次连接读超时不直接判死：已交过公钥时，外层会在授权窗口内重连重试。
+                    // 没交过公钥时 prompted=false，外层仍会立刻抛出这句可读错误。
+                    return Attempt.Failed(Failure.Handshake("车机没有回话"))
                 } catch (e: EOFException) {
                     throw Failure.Handshake("车机断开了连接")
                 }

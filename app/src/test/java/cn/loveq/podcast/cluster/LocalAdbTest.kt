@@ -98,6 +98,21 @@ class LocalAdbTest {
     }
 
     @Test
+    fun `交完公钥后一次读超时会继续重试而不是直接失败`() {
+        server.requireAuth = true
+        server.onShell = { "ok" }
+        server.stallAfterPublicKeyMs = 200
+        val adb = LocalAdb(keyProviderOf(temp.newFolder("k")), port = server.port)
+
+        assertEquals(
+            "超时后应在授权窗口内重连重试",
+            "ok",
+            adb.shell("id", readTimeoutMs = 50, authTimeoutMs = 10_000)
+        )
+        assertEquals("第一次交公钥、第二次超时、第三次成功", 3, server.connections)
+    }
+
+    @Test
     fun `端口不通给出连不上的明确错误`() {
         val dead = ServerSocket(0).use { it.localPort }
         val adb = LocalAdb(keyProviderOf(temp.newFolder("k")), port = dead)
@@ -140,6 +155,13 @@ class LocalAdbTest {
         var neverAuthorize = false
         var dropAfterConnect = false
 
+        /** 测试用：交完公钥后让下一次连接先卡住这么久，模拟车机慢半拍 */
+        @Volatile
+        var stallAfterPublicKeyMs = 0L
+
+        @Volatile
+        private var stallNextConnectionMs = 0L
+
         @Volatile
         var sawPublicKey = false
         @Volatile
@@ -162,18 +184,21 @@ class LocalAdbTest {
                         val s = socket.accept()
                         client = s
                         connections++
-                        runCatching { serve(s) }
+                        val stallMs = stallNextConnectionMs
+                        stallNextConnectionMs = 0
+                        runCatching { serve(s, stallMs) }
                         runCatching { s.close() }
                     }
                 }
             }
         }
 
-        private fun serve(socket: Socket) {
+        private fun serve(socket: Socket, stallMs: Long) {
             val input = DataInputStream(socket.getInputStream())
             val output = socket.getOutputStream()
 
             if (dropAfterConnect) return
+            if (stallMs > 0) Thread.sleep(stallMs)
 
             readFrame(input) ?: return
 
@@ -203,6 +228,10 @@ class LocalAdbTest {
                             publicKeyText = String(frame.payload, 0, (frame.payload.size - 1).coerceAtLeast(0))
                             if (!neverAuthorize) authorized = true
                             // 交完公钥客户端会断开；这里不再补发 CNXN（真 adbd 也不发）
+                            if (stallAfterPublicKeyMs > 0) {
+                                stallNextConnectionMs = stallAfterPublicKeyMs
+                                stallAfterPublicKeyMs = 0
+                            }
                             return
                         }
                     }

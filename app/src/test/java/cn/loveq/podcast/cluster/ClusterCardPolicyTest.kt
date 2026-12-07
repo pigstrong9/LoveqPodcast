@@ -104,4 +104,49 @@ class ClusterCardPolicyTest {
         val write = ClusterCard.nextIfPlaying("第 1 期", "一些事一些情", playing = false)
         assertEquals(ClusterCard.State.Paused, write?.state)
     }
+
+    @Test
+    fun `仪表上本来就没有内容时，不要写清卡`() {
+        // 启动瞬间队列还没恢复，会先推一次 empty；这时写清卡就白占一次 app_process，
+        // 而紧接着真实标题会被最小间隔挡掉 → 仪表盘上只剩一个音符（2026-12-07 实车）
+        val cleared = ClusterCard.next(null, null, playing = false)!!
+        assertTrue(cleared.isClearing)
+        assertFalse(
+            "本来就没内容，没什么可清的",
+            ClusterCard.shouldWrite(previous = null, previousAtMs = 0L, next = cleared, nowMs = 0L)
+        )
+    }
+
+    @Test
+    fun `空白补上真实标题时不受最小间隔限制`() {
+        val cleared = ClusterCard.next(null, null, playing = false)!!
+        val title = ClusterCard.next("第 1 期", "2026.10.12", playing = true)!!
+
+        assertTrue(
+            "从空白补成真实标题必须立刻写，不能等 5 秒",
+            ClusterCard.shouldWrite(cleared, 0L, title, nowMs = 100L)
+        )
+    }
+
+    @Test
+    fun `有内容时要清卡也不受最小间隔限制`() {
+        val title = ClusterCard.next("第 1 期", "2026.10.12", playing = true)!!
+        val cleared = ClusterCard.next(null, null, playing = false)!!
+
+        assertTrue(
+            "内容消失要马上清掉，否则仪表一直挂着上一集的名字",
+            ClusterCard.shouldWrite(title, 0L, cleared, nowMs = 100L)
+        )
+    }
+
+    @Test
+    fun `同标题只是播放状态变了，立刻写`() {
+        val playing = ClusterCard.next("第 1 期", "2026.10.12", playing = true)!!
+        val paused = ClusterCard.next("第 1 期", "2026.10.12", playing = false)!!
+
+        assertTrue(
+            "按暂停/继续时仪表要马上跟上，不能等最小间隔",
+            ClusterCard.shouldWrite(playing, 0L, paused, nowMs = 100L)
+        )
+    }
 }

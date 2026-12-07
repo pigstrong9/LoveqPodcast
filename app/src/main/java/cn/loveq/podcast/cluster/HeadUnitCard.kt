@@ -63,6 +63,14 @@ class HeadUnitCard(private val context: Context) {
     private var shownAt = 0L
 
     /**
+     * 连发的写入序号：换集时状态会连推几次（先 paused 再 playing），
+     * 每次都是一个 app_process 冷启动（车机上 1–3 秒），连写两次就是翻倍等待。
+     * 这里只让**最后一次**真正落下去。
+     */
+    @Volatile
+    private var writeSeq = 0
+
+    /**
      * 打开开关 = 「申请授权 + 立刻同步」一步到位，用户不用再点第二个按钮。
      *
      * 授权这一步可能让车机弹出「允许调试」框，所以放在后台线程长等（90 秒）。
@@ -94,7 +102,14 @@ class HeadUnitCard(private val context: Context) {
         if (!ClusterCard.shouldWrite(shown, shownAt, next, now)) return
         shown = next
         shownAt = now
-        worker.execute { write(next, allowPrompt = false) }
+
+        val seq = ++writeSeq
+        worker.execute {
+            // 合并这一小段时间内的连发：更新的一次会顶掉这次
+            runCatching { Thread.sleep(WRITE_DEBOUNCE_MS) }
+            if (seq != writeSeq) return@execute
+            write(next, allowPrompt = false)
+        }
     }
 
     /** 状态变成「未授权」时给用户的补救入口（车机重启后就会走到这里）。 */
@@ -108,7 +123,7 @@ class HeadUnitCard(private val context: Context) {
     private fun authorizeThenSync() {
         val out = try {
             android.util.Log.i(TAG, "adb: 连接 127.0.0.1:5555 并执行 id")
-            adb.shell("id", readTimeoutMs = 12_000, authTimeoutMs = 30_000).trim()
+            adb.shell("id", readTimeoutMs = 12_000, authTimeoutMs = 90_000).trim()
                 .also { android.util.Log.i(TAG, "adb: id 返回 ${it.take(80)}") }
         } catch (e: LocalAdb.Failure) {
             android.util.Log.w(TAG, "adb 失败：${e.message}")
@@ -189,6 +204,9 @@ class HeadUnitCard(private val context: Context) {
 
     private companion object {
         const val TAG = "LoveqCluster"
+
+        /** 换集时把连发的几次状态合成一次写入（车机上一次写入要 1–3 秒） */
+        const val WRITE_DEBOUNCE_MS = 600L
         const val PREFS = "head_unit_card"
         const val KEY_ENABLED = "enabled"
     }
