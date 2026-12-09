@@ -489,36 +489,14 @@ fun EpisodeListPane(
                 TextButton(onClick = onExitSelect) { Text("取消", color = AppColors.Muted) }
             }
         } else {
-            // A 方案主标题区：品牌 logo + 分类大标题 + 期数副标题（车机宽屏专属）
+            // 车机宽屏主标题区：品牌 logo/名称已由左侧栏呈现，这里只留分类大标题 + 期数
             if (!compact) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 28.dp, end = 28.dp, top = 22.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppLogo(42.dp, 13.dp)
-                    Spacer(Modifier.width(11.dp))
-                    Column {
-                        Text(
-                            "一些事一些情",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = AppColors.Ink,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "FM97.4 · 2003 至今",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AppColors.Muted
-                        )
-                    }
-                }
                 Text(
                     state.category.name,
                     style = MaterialTheme.typography.headlineSmall,
                     color = AppColors.Ink,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 6.dp)
+                    modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 22.dp)
                 )
                 Text(
                     if (archiveCount > 0) "$archiveCount 期 · 新到旧" else "新到旧",
