@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -736,6 +737,10 @@ private fun RefreshableBox(
     content: @Composable BoxScope.() -> Unit
 ) {
     if (enabled) {
+        // 刷新图标完全由 isRefreshing 驱动：Material3 只在 isRefreshing 从 true 变 false 时
+        // 才 animateToHidden。切勿在 onRefresh 里手动收起 —— 回调捕获的是触发瞬间的旧值，
+        // 会与刷新开始时的 animateToThreshold 打架，反而把图标错误收掉。
+        // 「哇！小事情」走索引刷新同步分支的问题，已在 ViewModel 里用 true→false 状态修复。
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
@@ -893,7 +898,9 @@ private fun EpisodeRow(
     pending: Boolean = false,
     onLongClick: () -> Unit = {}
 ) {
-    val done = progress?.done == true && !current
+    // 队列最后一集（最新一集）播完后没有下一集可切，current 仍停在它身上；
+    // 若用 !current 压制 done，这一集永远不会显示「已听完」。已听完与当前播放允许并存。
+    val done = progress?.done == true
     val fraction = progress?.takeIf { it.durationMs > 0 }
         ?.let { (it.positionMs.toFloat() / it.durationMs).coerceIn(0f, 1f) } ?: 0f
     val showRail = !done && fraction > 0.02f && fraction < 0.98f
@@ -1036,28 +1043,49 @@ private fun EpisodeRow(
             current -> {
                 // A 方案：当前播放行用红色圆角播放按钮（原型 episode-card 选中态）
                 Spacer(Modifier.width(14.dp))
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(AppColors.Red),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isPlaying) {
-                        EqBars(
-                            barCount = 3,
-                            height = 16.dp,
-                            barWidth = 3.dp,
-                            color = Color.White,
-                            animate = true
-                        )
-                    } else {
-                        Icon(
-                            Icons.Filled.PlayArrow,
-                            contentDescription = "播放",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
+                Box(Modifier.size(34.dp)) {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(AppColors.Red),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isPlaying) {
+                            EqBars(
+                                barCount = 3,
+                                height = 16.dp,
+                                barWidth = 3.dp,
+                                color = Color.White,
+                                animate = true
+                            )
+                        } else {
+                            Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = "播放",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    // 停在队尾的这一集仍算 current，但已经听完：角标补上「已听完」信号
+                    if (done) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 3.dp, y = (-3).dp)
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(AppColors.RedMist),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = "已听完",
+                                tint = AppColors.RedDeep,
+                                modifier = Modifier.size(9.dp)
+                            )
+                        }
                     }
                 }
             }

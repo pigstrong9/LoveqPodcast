@@ -20,8 +20,8 @@ android {
         applicationId = "cn.loveq.podcast"
         minSdk = 24
         targetSdk = 35
-        versionCode = 44
-        versionName = "2.3.4"
+        versionCode = 45
+        versionName = "2.3.5"
     }
 
     signingConfigs {

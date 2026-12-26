@@ -221,16 +221,24 @@ class PlaybackService : MediaSessionService() {
             app.progressStore.markDone(episode.id, currentTitle, episode.date)
             app.downloads.remove(episode.id)
         }
-        if (pause) {
-            SleepTimer.consumeStopAtEpisodeEnd()
+        val alignsToEnd = shouldAlignToEndOnFinish(pause, index, queue.size)
+        if (pause) SleepTimer.consumeStopAtEpisodeEnd()
+        if (alignsToEnd) {
+            // 停在原集（睡眠定时或队尾）：把播放器位置对齐到结尾再暂停，
+            // 否则 saveProgress 会用「片尾跳过前的位置」把 markDone 写下的 done 覆盖回 false
+            seekToEndBeforePause(p)
             p.pause()
-            PlaybackEvents.report("已到本集结尾，睡眠定时暂停")
-        } else if (index + 1 < queue.size) {
+            if (pause) PlaybackEvents.report("已到本集结尾，睡眠定时暂停")
+        } else {
             p.seekToDefaultPosition(index + 1)
             resolveAndPlay(index + 1)
-        } else {
-            p.pause()
         }
+    }
+
+    /** 收尾且不再切集时，把播放位置推到结尾，与 markDone 写下的 pos = duration 保持一致 */
+    private fun seekToEndBeforePause(p: Player) {
+        val duration = p.duration
+        if (duration > 0 && p.currentPosition < duration) p.seekTo(duration)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -523,6 +531,15 @@ class PlaybackService : MediaSessionService() {
         val duration = player.duration
         val position = player.currentPosition
         if (duration <= 0 || position <= 0) return
+        // 队尾的「已听完」可能是在片尾跳过起点标记的（pos < dur），而播放器停在那里不动；
+        // 若照真实位置回写，进度轮询会把刚写下的 done 覆盖回未听完。
+        if (shouldPreserveDoneOnSave(
+                savedDone = app.progressStore.get(id)?.done == true,
+                positionMs = position,
+                durationMs = duration,
+                epsilonMs = RESUME_EPSILON_MS
+            )
+        ) return
         if (id == lastSavedId && position == lastSavedPosition) return
         lastSavedId = id
         lastSavedPosition = position
@@ -596,6 +613,8 @@ class PlaybackService : MediaSessionService() {
             // （STATE_ENDED 只在自然播放到结尾时触发）。这里检测 seek 后是否越界，
             // 越界且有下一集就自动跳转
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                // finishCurrent 为对齐结尾而做的 seek 不应触发自动连播
+                if (finishingCurrent) return
                 val duration = player.duration
                 val position = player.currentPosition
                 if (duration > 0 && position >= duration - RESUME_EPSILON_MS) {
@@ -622,7 +641,7 @@ class PlaybackService : MediaSessionService() {
                 stopNetworkWatch()
                 return
             }
-            if (playbackState == Player.STATE_ENDED) {
+            if (playbackState == Player.STATE_ENDED && !finishingCurrent) {
                 val endedId = player.currentMediaItem?.mediaId?.toLongOrNull()
                 val ended = endedId?.let { episodeOf(it) }
                 if (ended != null) {
@@ -768,3 +787,25 @@ private class BoostRenderersFactory(context: Context) : DefaultRenderersFactory(
         )
         .build()
 }
+
+/**
+ * 收尾后是否停在原集、需要把播放位置对齐到结尾。
+ *
+ * 睡眠定时停在结尾，或者到了队列最后一集（列表顶部的最新一集，因为连播队列是旧→新排的），
+ * 都不会切走；此时 markDone 写的是 pos = duration，播放器位置必须同步，否则会被进度轮询回写覆盖。
+ */
+internal fun shouldAlignToEndOnFinish(pause: Boolean, index: Int, queueSize: Int): Boolean =
+    pause || index + 1 >= queueSize
+
+/**
+ * 已标记「听完」的一期，是否该在进度轮询里保住 done 不被真实位置覆盖。
+ *
+ * 只在位置仍贴近结尾时生效：用户重播这一集并停在中途时，位置会退回结尾区间之外，
+ * 正常把 done 重置为未听完。
+ */
+internal fun shouldPreserveDoneOnSave(
+    savedDone: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    epsilonMs: Long
+): Boolean = savedDone && durationMs > 0 && positionMs >= durationMs - epsilonMs

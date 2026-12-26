@@ -31,6 +31,7 @@ import cn.loveq.podcast.playback.SleepTimer
 import cn.loveq.podcast.playback.VocalBoost
 import cn.loveq.podcast.playback.VolumeBoost
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -702,7 +703,7 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         if (_state.value.refreshing) return
-        loveqApp.indexStore.refresh(repo)
+        val epochBeforeRefresh = loveqApp.indexStore.refresh(repo)
         loadJob?.cancel()
         val gen = ++loadGen
         val catId = _state.value.category.id
@@ -718,7 +719,10 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                     loadedEndPage = 1,
                     totalPages = if (complete) 1 else WOW_INDEX_PENDING_PAGES,
                     initialLoading = episodes.isEmpty() && loading,
-                    refreshing = false,
+                    // 必须先亮起刷新态：Material3 PullToRefreshBox 松手后只做
+                    // animateToThreshold，此后仅当 isRefreshing 变化才会 animateToHidden。
+                    // 同步刷新若始终保持 false，循环箭头会永久卡在列表顶部。
+                    refreshing = true,
                     loadingDown = loading && !complete,
                     loadingUp = false,
                     jumping = false,
@@ -731,6 +735,19 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             store.setListPosition(catId, 0, 0)
+            // 索引刷新在后台跑：等它推进一轮（成功/限流/失败都会推进 forcedEpoch）
+            // 再熄灭刷新态。超时兜底，确保任何结果下循环箭头都能收起。
+            viewModelScope.launch {
+                loveqApp.indexStore.awaitForcedAdvance(
+                    epochBeforeRefresh + 1,
+                    REFRESH_RESET_TIMEOUT_MS
+                )
+                // 索引命中冷却/已完整时可能一步就返回，若 true→false 落在同一帧被 Compose
+                // 合并，Material3 看不到状态边沿就不会 animateToHidden，图标会卡住。
+                // 成功与超时两条路径都强制让 true 至少渲染一帧再熄灭。
+                delay(REFRESH_MIN_SHOW_MS)
+                if (loadGen == gen) _state.update { it.copy(refreshing = false) }
+            }
             return
         }
         loadJob = viewModelScope.launch {
@@ -1414,6 +1431,12 @@ class EpisodesViewModel(app: Application) : AndroidViewModel(app) {
 
         /** 索引未建完时让页脚保持“未到底”状态，真实数据仍由索引 collector 推送 */
         const val WOW_INDEX_PENDING_PAGES = 2
+
+        /** 索引刷新指示器的最长亮起时间：超时也要熄灭，避免循环箭头永久悬挂 */
+        const val REFRESH_RESET_TIMEOUT_MS = 6_000L
+
+        /** 刷新态最短展示时长：保证 true→false 跨帧，Material3 才能看到边沿并收起图标 */
+        const val REFRESH_MIN_SHOW_MS = 300L
 
         /** 归档最早一期是 2003.06.15，再往前就没有更早的月份了 */
         const val ARCHIVE_START_YEAR = 2003
